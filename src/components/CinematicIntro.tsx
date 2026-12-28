@@ -2,13 +2,21 @@ import { Component, useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode, RefObject } from 'react';
 import { evaluateIntroScene } from '../utils/darshanDance';
 import type { GlyphPose } from '../utils/darshanDance';
+import { buildHeroSnapshotCanvas } from '../utils/heroSnapshotCanvas';
 import { INTRO_TIMELINE, INTRO_WORD } from '../utils/introConfig';
 import {
   evaluateProjectile,
   evaluateRipple,
   PROJECTILE_CONFIGS,
 } from '../utils/projectilePhysics';
-import type { Point2D } from '../utils/projectilePhysics';
+import type { Point2D, ProjectileSample } from '../utils/projectilePhysics';
+import {
+  createWaterRippleController,
+  evaluateWaterTimeline,
+  updateSlowFrameCounter,
+  WATER_CONFIG,
+} from '../utils/waterRipple';
+import type { RectBox, WaterRippleController } from '../utils/waterRipple';
 
 interface IntroErrorBoundaryProps {
   onError: () => void;
@@ -53,118 +61,33 @@ interface WordMetrics {
 interface HeroTargetTypography {
   fontFamily: string;
   fontWeight: string;
+  fontStyle: string;
+  fontStretch: string;
+  fontVariant: string;
+  fontVariationSettings: string;
+  fontOpticalSizing: string;
+  fontKerning: string;
+  fontFeatureSettings: string;
   fontSizePx: number;
   lineHeight: string;
   letterSpacing: string;
+  textTransform: string;
+  textRendering: string;
   color: string;
-  colorRgb: [number, number, number];
-  baselineFromBottomPx: number;
 }
 
-interface WaterDropAssets {
-  /** Pre-rendered 2D radial water-wave normal map data URL (computed once) */
-  normalMapUrl: string;
-  /** Matching subtle physical crest highlight / trough shadow sheen canvas */
-  sheenCanvas: HTMLCanvasElement;
-}
-
-const LIME_RGB: [number, number, number] = [200, 255, 0];
-const WATER_MAP_SIZE = 192;
-
-/**
- * Generates a single reusable multi-crest liquid water-drop normal map (R=dx, G=dy)
- * plus a faint specular highlight/trough shading canvas representing light catching
- * the curved slopes of real water waves — with zero harsh rings or fake neon bloom.
- */
-function buildWaterDropAssets(): WaterDropAssets | null {
-  const normalCanvas = document.createElement('canvas');
-  normalCanvas.width = WATER_MAP_SIZE;
-  normalCanvas.height = WATER_MAP_SIZE;
-  const nCtx = normalCanvas.getContext('2d');
-
-  const sheenCanvas = document.createElement('canvas');
-  sheenCanvas.width = WATER_MAP_SIZE;
-  sheenCanvas.height = WATER_MAP_SIZE;
-  const sCtx = sheenCanvas.getContext('2d');
-
-  if (!nCtx || !sCtx) return null;
-
-  const nImg = nCtx.createImageData(WATER_MAP_SIZE, WATER_MAP_SIZE);
-  const sImg = sCtx.createImageData(WATER_MAP_SIZE, WATER_MAP_SIZE);
-  const half = WATER_MAP_SIZE / 2;
-
-  // Normalized light direction (soft overhead-left water glint)
-  const lx = -0.52;
-  const ly = -0.68;
-
-  for (let y = 0; y < WATER_MAP_SIZE; y += 1) {
-    for (let x = 0; x < WATER_MAP_SIZE; x += 1) {
-      const dx = (x + 0.5 - half) / half;
-      const dy = (y + 0.5 - half) / half;
-      const d = Math.hypot(dx, dy);
-
-      let slope = 0;
-      let ux = 0;
-      let uy = 0;
-
-      // Multi-crest damped liquid wave packet inside the normalized disc [0.16 .. 0.98]
-      if (d > 0.002 && d < 0.98) {
-        const frontDist = 0.98 - d;
-        const frontEnv = frontDist < 0.16 ? Math.pow(Math.sin((frontDist / 0.16) * Math.PI * 0.5), 2) : 1;
-        const tailRise = d < 0.34 ? Math.pow(Math.max(0, Math.sin(((d - 0.14) / 0.2) * Math.PI * 0.5)), 2) : 1;
-        const tailDecay = Math.exp(-Math.max(0, 0.86 - d) * 3.15);
-        const env = d > 0.14 ? frontEnv * tailRise * tailDecay : 0;
-
-        // Smooth concentric physical slope dh/dr (~2.6 lush ripples fading naturally inward)
-        slope = Math.cos((0.92 - d) * 19.5) * env;
-        ux = dx / d;
-        uy = dy / d;
-      }
-
-      const idx = (y * WATER_MAP_SIZE + x) * 4;
-      // Normal map centered strictly on neutral gray (128, 128)
-      nImg.data[idx] = Math.max(0, Math.min(255, Math.round(128 + ux * slope * 124)));
-      nImg.data[idx + 1] = Math.max(0, Math.min(255, Math.round(128 + uy * slope * 124)));
-      nImg.data[idx + 2] = 128;
-      nImg.data[idx + 3] = 255;
-
-      // Whisper-subtle directional water specular crest & dark trough shadow
-      const lightDot = (ux * lx + uy * ly) * slope;
-      if (lightDot > 0.04) {
-        const spec = Math.min(1, Math.pow(lightDot, 1.4));
-        sImg.data[idx] = 240;
-        sImg.data[idx + 1] = 246;
-        sImg.data[idx + 2] = 242;
-        sImg.data[idx + 3] = Math.round(spec * 46);
-      } else if (lightDot < -0.04) {
-        const trough = Math.min(1, Math.pow(-lightDot, 1.25));
-        sImg.data[idx] = 0;
-        sImg.data[idx + 1] = 0;
-        sImg.data[idx + 2] = 4;
-        sImg.data[idx + 3] = Math.round(trough * 62);
-      } else {
-        sImg.data[idx + 3] = 0;
-      }
-    }
-  }
-
-  nCtx.putImageData(nImg, 0, 0);
-  sCtx.putImageData(sImg, 0, 0);
-
-  return {
-    normalMapUrl: normalCanvas.toDataURL('image/png'),
-    sheenCanvas,
-  };
-}
-
-function parseRgb(color: string): [number, number, number] {
-  const match = color.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
-  if (!match) return [244, 244, 239];
-  return [Number(match[1]), Number(match[2]), Number(match[3])];
-}
-
-function lerpChannel(a: number, b: number, t: number): number {
-  return Math.round(a + (b - a) * t);
+interface MeasuredTarget {
+  /** Exact viewport bounding rect of the hidden hero `s` span */
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  /** Center-bottom anchor used by the ballistic arc solver */
+  anchor: Point2D;
+  /** Ring center matching the visual middle of the glyph */
+  ringOrigin: Point2D;
+  /** Fixed max radius large enough to cover the farthest viewport corner */
+  ringMaxRadiusPx: number;
 }
 
 function measureWord(
@@ -212,52 +135,136 @@ function measureWord(
   };
 }
 
+function getViewportSize(): { width: number; height: number } {
+  const vv = window.visualViewport;
+  return {
+    width: Math.max(1, vv ? vv.width : window.innerWidth),
+    height: Math.max(1, vv ? vv.height : window.innerHeight),
+  };
+}
+
 function readHeroTypography(gapEl: HTMLElement | null): HeroTargetTypography {
   const fallback: HeroTargetTypography = {
     fontFamily: '"Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif',
     fontWeight: '700',
+    fontStyle: 'normal',
+    fontStretch: 'normal',
+    fontVariant: 'normal',
+    fontVariationSettings: 'normal',
+    fontOpticalSizing: 'auto',
+    fontKerning: 'auto',
+    fontFeatureSettings: 'normal',
     fontSizePx: 72,
     lineHeight: '1.04',
     letterSpacing: '-0.035em',
+    textTransform: 'none',
+    textRendering: 'auto',
     color: 'rgb(244, 244, 239)',
-    colorRgb: [244, 244, 239],
-    baselineFromBottomPx: 72 * 0.14,
   };
   if (!gapEl) return fallback;
   const cs = window.getComputedStyle(gapEl);
-  const fontSizePx = parseFloat(cs.fontSize) || 72;
   return {
     fontFamily: cs.fontFamily || fallback.fontFamily,
-    fontWeight: cs.fontWeight || '700',
-    fontSizePx,
+    fontWeight: cs.fontWeight || fallback.fontWeight,
+    fontStyle: cs.fontStyle || fallback.fontStyle,
+    fontStretch: cs.fontStretch || fallback.fontStretch,
+    fontVariant: cs.fontVariant || fallback.fontVariant,
+    fontVariationSettings: cs.fontVariationSettings || fallback.fontVariationSettings,
+    fontOpticalSizing: cs.fontOpticalSizing || fallback.fontOpticalSizing,
+    fontKerning: cs.fontKerning || fallback.fontKerning,
+    fontFeatureSettings: cs.fontFeatureSettings || fallback.fontFeatureSettings,
+    fontSizePx: parseFloat(cs.fontSize) || fallback.fontSizePx,
     lineHeight: cs.lineHeight || fallback.lineHeight,
     letterSpacing: cs.letterSpacing || fallback.letterSpacing,
+    textTransform: cs.textTransform || fallback.textTransform,
+    textRendering: cs.textRendering || fallback.textRendering,
     color: cs.color || fallback.color,
-    colorRgb: parseRgb(cs.color || fallback.color),
-    baselineFromBottomPx: fontSizePx * 0.14,
   };
 }
 
-function measureGapTarget(gapEl: HTMLElement | null, fallback: Point2D): Point2D {
-  if (!gapEl) return fallback;
-  const rect = gapEl.getBoundingClientRect();
-  if (rect.width <= 0 && rect.height <= 0) return fallback;
+function measureGapTarget(
+  gapEl: HTMLElement | null,
+  fallback: Point2D,
+  fontSizePx: number,
+  viewportWidth: number,
+  viewportHeight: number
+): MeasuredTarget {
+  const rect = gapEl ? gapEl.getBoundingClientRect() : null;
+  const hasBox = rect !== null && rect.width > 0 && rect.height > 0;
+  const width = hasBox ? rect.width : Math.max(12, fontSizePx * 0.52);
+  const height = hasBox ? rect.height : Math.max(16, fontSizePx * 1.04);
+  const left = hasBox ? rect.left : fallback.x - width / 2;
+  const top = hasBox ? rect.top : fallback.y - height;
+  const anchorX = left + width / 2;
+  const anchorY = top + height;
+  const ringOrigin: Point2D = {
+    x: anchorX,
+    y: top + height * 0.52,
+  };
+  const maxCornerDist = Math.hypot(
+    Math.max(ringOrigin.x, viewportWidth - ringOrigin.x),
+    Math.max(ringOrigin.y, viewportHeight - ringOrigin.y)
+  );
   return {
-    x: rect.left + rect.width / 2,
-    y: rect.bottom,
+    left,
+    top,
+    width,
+    height,
+    anchor: { x: anchorX, y: anchorY },
+    ringOrigin,
+    ringMaxRadiusPx: Math.max(320, maxCornerDist + 140),
+  };
+}
+
+function paddedGapRect(target: MeasuredTarget): RectBox {
+  return {
+    left: target.left - 1,
+    top: target.top - 2,
+    width: target.width + 2,
+    height: target.height + 4,
   };
 }
 
 function applyTypographyToProjectile(
   container: HTMLDivElement | null,
-  typo: HeroTargetTypography
+  upperEl: HTMLSpanElement | null,
+  lowerEl: HTMLSpanElement | null,
+  typo: HeroTargetTypography,
+  target: MeasuredTarget
 ) {
   if (!container) return;
   container.style.fontFamily = typo.fontFamily;
   container.style.fontWeight = typo.fontWeight;
+  container.style.fontStyle = typo.fontStyle;
+  container.style.fontStretch = typo.fontStretch;
+  container.style.fontVariant = typo.fontVariant;
+  container.style.fontVariationSettings = typo.fontVariationSettings;
+  container.style.fontOpticalSizing = typo.fontOpticalSizing;
+  container.style.fontKerning = typo.fontKerning;
+  container.style.fontFeatureSettings = typo.fontFeatureSettings;
   container.style.fontSize = `${typo.fontSizePx}px`;
   container.style.lineHeight = typo.lineHeight;
   container.style.letterSpacing = typo.letterSpacing;
+  container.style.textTransform = typo.textTransform;
+  container.style.textRendering = typo.textRendering;
+  container.style.width = `${target.width}px`;
+  container.style.height = `${target.height}px`;
+  if (lowerEl) {
+    lowerEl.style.color = typo.color;
+  }
+  if (upperEl) {
+    upperEl.style.color = '#c8ff00';
+  }
+}
+
+function applyRingStaticSize(ringEl: HTMLDivElement | null, maxRadiusPx: number) {
+  if (!ringEl) return;
+  const diameter = Math.ceil(maxRadiusPx * 2);
+  const next = `${diameter}px`;
+  if (ringEl.style.width !== next) {
+    ringEl.style.width = next;
+    ringEl.style.height = next;
+  }
 }
 
 function drawGroundShadow(
@@ -355,36 +362,71 @@ export interface CinematicIntroProps {
 
 function DarshanSplitIntro({ onComplete, pageRef, gap1Ref, gap2Ref }: CinematicIntroProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const waterCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const stageBgRef = useRef<HTMLDivElement | null>(null);
+  const curtainLeftRef = useRef<HTMLDivElement | null>(null);
+  const curtainRightRef = useRef<HTMLDivElement | null>(null);
   const proj1Ref = useRef<HTMLDivElement | null>(null);
   const proj1UpperRef = useRef<HTMLSpanElement | null>(null);
   const proj1LowerRef = useRef<HTMLSpanElement | null>(null);
   const proj2Ref = useRef<HTMLDivElement | null>(null);
   const proj2UpperRef = useRef<HTMLSpanElement | null>(null);
   const proj2LowerRef = useRef<HTMLSpanElement | null>(null);
-
-  const filterRef = useRef<SVGFilterElement | null>(null);
-  const feImg1Ref = useRef<SVGFEImageElement | null>(null);
-  const feDisp1Ref = useRef<SVGFEDisplacementMapElement | null>(null);
-  const feImg2Ref = useRef<SVGFEImageElement | null>(null);
-  const feDisp2Ref = useRef<SVGFEDisplacementMapElement | null>(null);
+  const ring1Ref = useRef<HTMLDivElement | null>(null);
+  const ring2Ref = useRef<HTMLDivElement | null>(null);
+  const waterControllerRef = useRef<WaterRippleController | null>(null);
 
   const completedRef = useRef(false);
   const rafRef = useRef<number | null>(null);
   const failsafeRef = useRef<number | null>(null);
   const [phase, setPhase] = useState<IntroPhase>('hold');
 
-  const clearPageRipple = useCallback(() => {
-    const pageEl = pageRef?.current;
-    if (pageEl) {
-      pageEl.style.filter = '';
-      pageEl.style.willChange = '';
+  const setBackgroundPaused = useCallback(
+    (paused: boolean) => {
+      const pageEl = pageRef?.current;
+      if (!pageEl) return;
+      pageEl.classList.toggle('intro-ripple-paused', paused);
+    },
+    [pageRef]
+  );
+
+  const revealRealHeroGaps = useCallback(() => {
+    if (gap1Ref?.current) gap1Ref.current.style.visibility = 'visible';
+    if (gap2Ref?.current) gap2Ref.current.style.visibility = 'visible';
+    if (proj1Ref.current) {
+      proj1Ref.current.style.opacity = '0';
+      proj1Ref.current.style.visibility = 'hidden';
     }
-  }, [pageRef]);
+    if (proj2Ref.current) {
+      proj2Ref.current.style.opacity = '0';
+      proj2Ref.current.style.visibility = 'hidden';
+    }
+  }, [gap1Ref, gap2Ref]);
+
+  const hideRings = useCallback(() => {
+    if (ring1Ref.current) ring1Ref.current.style.opacity = '0';
+    if (ring2Ref.current) ring2Ref.current.style.opacity = '0';
+  }, []);
+
+  const destroyWater = useCallback(() => {
+    if (waterControllerRef.current) {
+      waterControllerRef.current.dispose();
+      waterControllerRef.current = null;
+    }
+    if (waterCanvasRef.current) {
+      waterCanvasRef.current.style.opacity = '0';
+      waterCanvasRef.current.style.visibility = 'hidden';
+    }
+  }, []);
 
   const finish = useCallback(() => {
     if (completedRef.current) return;
     completedRef.current = true;
-    clearPageRipple();
+    // Reveal the real hero S spans and remove flying glyphs/water/rings in the same frame
+    revealRealHeroGaps();
+    hideRings();
+    destroyWater();
+    setBackgroundPaused(false);
     if (rafRef.current !== null) {
       window.cancelAnimationFrame(rafRef.current);
       rafRef.current = null;
@@ -395,7 +437,7 @@ function DarshanSplitIntro({ onComplete, pageRef, gap1Ref, gap2Ref }: CinematicI
     }
     setPhase('done');
     onComplete();
-  }, [clearPageRipple, onComplete]);
+  }, [destroyWater, hideRings, onComplete, revealRealHeroGaps, setBackgroundPaused]);
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -419,75 +461,170 @@ function DarshanSplitIntro({ onComplete, pageRef, gap1Ref, gap2Ref }: CinematicI
       return undefined;
     }
 
-    // Generate the reusable water-wave normal map and specular sheen ONCE
-    const waterAssets = buildWaterDropAssets();
-    if (waterAssets) {
-      const bindHref = (el: SVGFEImageElement | null) => {
-        if (!el) return;
-        el.setAttribute('href', waterAssets.normalMapUrl);
-        el.setAttributeNS('http://www.w3.org/1999/xlink', 'xlink:href', waterAssets.normalMapUrl);
-      };
-      bindHref(feImg1Ref.current);
-      bindHref(feImg2Ref.current);
-    }
+    const impact1Ms =
+      INTRO_TIMELINE.glowEndMs +
+      PROJECTILE_CONFIGS[0].launchDelayMs +
+      PROJECTILE_CONFIGS[0].flightDurationMs;
+    const impact2Ms =
+      INTRO_TIMELINE.glowEndMs +
+      PROJECTILE_CONFIGS[1].launchDelayMs +
+      PROJECTILE_CONFIGS[1].flightDurationMs;
+    const waterEndMs = impact1Ms + WATER_CONFIG.durationMs;
 
     failsafeRef.current = window.setTimeout(() => {
       finish();
-    }, INTRO_TIMELINE.failsafeMs);
+    }, waterEndMs + 3500);
 
     let cancelled = false;
-    let width = window.innerWidth;
-    let height = window.innerHeight;
+    let { width, height } = getViewportSize();
     let dpr = Math.min(window.devicePixelRatio || 1, 2);
     let metrics = measureWord(ctx, width, height);
     let lastReportedPhase: IntroPhase = 'hold';
-    let targetsLocked = false;
     let heroTypo = readHeroTypography(gap1Ref?.current ?? null);
-    let target1: Point2D = { x: width * 0.25, y: height * 0.3 };
-    let target2: Point2D = { x: width * 0.55, y: height * 0.3 };
+    let target1: MeasuredTarget = measureGapTarget(
+      gap1Ref?.current ?? null,
+      { x: width * 0.24, y: height * 0.3 },
+      heroTypo.fontSizePx,
+      width,
+      height
+    );
+    let target2: MeasuredTarget = measureGapTarget(
+      gap2Ref?.current ?? null,
+      { x: width * 0.44, y: height * 0.3 },
+      heroTypo.fontSizePx,
+      width,
+      height
+    );
     let startPoint: Point2D = { x: width / 2, y: metrics.baselineY };
 
     const updateMeasurements = () => {
-      heroTypo = readHeroTypography(gap1Ref?.current ?? null);
-      applyTypographyToProjectile(proj1Ref.current, heroTypo);
-      applyTypographyToProjectile(proj2Ref.current, heroTypo);
-      target1 = measureGapTarget(gap1Ref?.current ?? null, { x: width * 0.24, y: height * 0.3 });
-      target2 = measureGapTarget(gap2Ref?.current ?? null, { x: width * 0.44, y: height * 0.3 });
-      const startScale = metrics.fontSize / Math.max(12, heroTypo.fontSizePx);
-      startPoint = {
-        x: width / 2,
-        y: metrics.baselineY + heroTypo.baselineFromBottomPx * startScale,
-      };
-    };
-
-    const resizeCanvas = () => {
-      width = window.innerWidth;
-      height = window.innerHeight;
+      const vp = getViewportSize();
+      width = vp.width;
+      height = vp.height;
       dpr = Math.min(window.devicePixelRatio || 1, 2);
       canvas.width = Math.max(1, Math.floor(width * dpr));
       canvas.height = Math.max(1, Math.floor(height * dpr));
       canvas.style.width = `${width}px`;
       canvas.style.height = `${height}px`;
+
       metrics = measureWord(ctx, width, height);
-      updateMeasurements();
+      heroTypo = readHeroTypography(gap1Ref?.current ?? null);
+
+      target1 = measureGapTarget(
+        gap1Ref?.current ?? null,
+        { x: width * 0.24, y: height * 0.3 },
+        heroTypo.fontSizePx,
+        width,
+        height
+      );
+      target2 = measureGapTarget(
+        gap2Ref?.current ?? null,
+        { x: width * 0.44, y: height * 0.3 },
+        heroTypo.fontSizePx,
+        width,
+        height
+      );
+
+      applyTypographyToProjectile(
+        proj1Ref.current,
+        proj1UpperRef.current,
+        proj1LowerRef.current,
+        heroTypo,
+        target1
+      );
+      applyTypographyToProjectile(
+        proj2Ref.current,
+        proj2UpperRef.current,
+        proj2LowerRef.current,
+        heroTypo,
+        target2
+      );
+      applyRingStaticSize(ring1Ref.current, target1.ringMaxRadiusPx);
+      applyRingStaticSize(ring2Ref.current, target2.ringMaxRadiusPx);
+
+      startPoint = {
+        x: width / 2,
+        y: metrics.baselineY,
+      };
     };
 
-    const handleResize = () => {
-      const nextW = window.innerWidth;
-      const nextH = window.innerHeight;
-      if (Math.abs(nextW - width) <= 2 && Math.abs(nextH - height) <= 2) return;
-      if (lastReportedPhase === 'glow' || lastReportedPhase === 'flight') {
-        finish();
+    let lastSnapshotW = 0;
+    let lastSnapshotH = 0;
+    let useTwoRingFallback = false;
+    let slowFrameCount = 0;
+    let waterWarmupDone = false;
+    let lastWaterFrameTs = 0;
+
+    const triggerTwoRingFallback = () => {
+      if (useTwoRingFallback) return;
+      useTwoRingFallback = true;
+      destroyWater();
+      if (waterCanvasRef.current) {
+        waterCanvasRef.current.dataset.mode = 'fallback';
+      }
+    };
+
+    const prepareWaterEffect = () => {
+      const pageEl = pageRef?.current;
+      const waterCanvas = waterCanvasRef.current;
+      if (!pageEl || !waterCanvas) {
+        triggerTwoRingFallback();
         return;
       }
-      resizeCanvas();
+      try {
+        const snapshot = buildHeroSnapshotCanvas(pageEl, width, height);
+        lastSnapshotW = Math.round(width);
+        lastSnapshotH = Math.round(height);
+        const controller = createWaterRippleController(
+          waterCanvas,
+          snapshot.canvas,
+          width,
+          height,
+          snapshot.bgColorRgb,
+          triggerTwoRingFallback
+        );
+        if (!controller) {
+          triggerTwoRingFallback();
+          return;
+        }
+        waterControllerRef.current = controller;
+        waterCanvas.dataset.mode = 'webgl';
+      } catch {
+        triggerTwoRingFallback();
+      }
+    };
+
+    const handleViewportChange = () => {
+      if (cancelled || completedRef.current) return;
+      updateMeasurements();
+      const ctrl = waterControllerRef.current;
+      const pageEl = pageRef?.current;
+      const nextW = Math.round(width);
+      const nextH = Math.round(height);
+      if (
+        ctrl &&
+        ctrl.isValid &&
+        pageEl &&
+        (Math.abs(nextW - lastSnapshotW) > 1 || Math.abs(nextH - lastSnapshotH) > 1)
+      ) {
+        try {
+          const nextSnap = buildHeroSnapshotCanvas(pageEl, width, height);
+          lastSnapshotW = nextW;
+          lastSnapshotH = nextH;
+          ctrl.resize(width, height, nextSnap.canvas);
+        } catch {
+          triggerTwoRingFallback();
+        }
+      }
     };
 
     const renderProjectile = (
       container: HTMLDivElement | null,
       upperEl: HTMLSpanElement | null,
       lowerEl: HTMLSpanElement | null,
-      sample: ReturnType<typeof evaluateProjectile>,
+      gapEl: HTMLSpanElement | null,
+      target: MeasuredTarget,
+      sample: ProjectileSample,
       visible: boolean
     ) => {
       if (!container || !upperEl || !lowerEl) return;
@@ -496,24 +633,26 @@ function DarshanSplitIntro({ onComplete, pageRef, gap1Ref, gap2Ref }: CinematicI
         return;
       }
 
-      const r = lerpChannel(LIME_RGB[0], heroTypo.colorRgb[0], sample.heroColorMix);
-      const g = lerpChannel(LIME_RGB[1], heroTypo.colorRgb[1], sample.heroColorMix);
-      const b = lerpChannel(LIME_RGB[2], heroTypo.colorRgb[2], sample.heroColorMix);
-      const colorCss = sample.heroColorMix >= 0.99 ? heroTypo.color : `rgb(${r}, ${g}, ${b})`;
-      const shadowCss =
-        sample.glowAlpha > 0.03
-          ? `0 0 ${(sample.glowAlpha * 28).toFixed(1)}px rgba(200, 255, 0, ${(
-              sample.glowAlpha * 0.78
-            ).toFixed(3)})`
-          : 'none';
+      if (sample.stage === 'settled') {
+        // Same-frame handoff: show exact real DOM hero `s` and hide flying glyph together
+        if (gapEl) gapEl.style.visibility = 'visible';
+        container.style.opacity = '0';
+        container.style.visibility = 'hidden';
+        return;
+      }
+
+      if (gapEl && gapEl.style.visibility === 'visible') {
+        gapEl.style.visibility = 'hidden';
+      }
 
       const sx = sample.sizeScale * sample.scaleX;
       const sy = sample.sizeScale * sample.scaleY;
+      const x = sample.x - target.width / 2;
+      const y = sample.y - target.height;
 
+      container.style.visibility = 'visible';
       container.style.opacity = '1';
-      container.style.color = colorCss;
-      container.style.textShadow = shadowCss;
-      container.style.transform = `translate3d(${sample.x.toFixed(2)}px, ${sample.y.toFixed(
+      container.style.transform = `translate3d(${x.toFixed(2)}px, ${y.toFixed(
         2
       )}px, 0) rotate(${sample.rotation.toFixed(4)}rad) scale(${sx.toFixed(4)}, ${sy.toFixed(4)})`;
 
@@ -521,10 +660,50 @@ function DarshanSplitIntro({ onComplete, pageRef, gap1Ref, gap2Ref }: CinematicI
       lowerEl.style.opacity = sample.lowercaseMix.toFixed(3);
     };
 
+    const renderRing = (
+      ringEl: HTMLDivElement | null,
+      origin: Point2D,
+      maxRadiusPx: number,
+      radiusPx: number,
+      strength: number,
+      active: boolean
+    ) => {
+      if (!ringEl) return;
+      if (!active || strength <= 0.008) {
+        ringEl.style.opacity = '0';
+        return;
+      }
+      const scale = Math.max(0.015, Math.min(1, radiusPx / Math.max(1, maxRadiusPx)));
+      const tx = origin.x - maxRadiusPx;
+      const ty = origin.y - maxRadiusPx;
+      ringEl.style.transform = `translate3d(${tx.toFixed(2)}px, ${ty.toFixed(
+        2
+      )}px, 0) scale(${scale.toFixed(4)})`;
+      ringEl.style.opacity = (strength * 0.78).toFixed(3);
+    };
+
     const startAnimation = () => {
       if (cancelled || completedRef.current) return;
-      resizeCanvas();
-      window.addEventListener('resize', handleResize);
+
+      // Reset failsafe relative to actual post-font animation start
+      if (failsafeRef.current !== null) {
+        window.clearTimeout(failsafeRef.current);
+      }
+      failsafeRef.current = window.setTimeout(() => {
+        finish();
+      }, waterEndMs + 1200);
+
+      updateMeasurements();
+      // Compile WebGL 1 shader and upload hero snapshot texture once before animation starts
+      prepareWaterEffect();
+
+      window.addEventListener('resize', handleViewportChange);
+      window.addEventListener('orientationchange', handleViewportChange);
+      const vv = window.visualViewport;
+      if (vv) {
+        vv.addEventListener('resize', handleViewportChange);
+        vv.addEventListener('scroll', handleViewportChange);
+      }
 
       const setPhaseSafe = (next: IntroPhase) => {
         if (lastReportedPhase !== next) {
@@ -534,162 +713,176 @@ function DarshanSplitIntro({ onComplete, pageRef, gap1Ref, gap2Ref }: CinematicI
       };
 
       const startTs = performance.now();
+      let canvasClearedForFlight = false;
 
       const tick = (now: number) => {
         if (cancelled || completedRef.current) return;
         const elapsedMs = Math.max(0, now - startTs);
-        const scene = evaluateIntroScene(elapsedMs, metrics.fontSize, metrics.halfSlideMax);
-        setPhaseSafe(scene.phase);
-
-        if (scene.phase === 'done') {
+        const rawScene = evaluateIntroScene(elapsedMs, metrics.fontSize, metrics.halfSlideMax);
+        const endMs = useTwoRingFallback ? Math.max(INTRO_TIMELINE.totalDurationMs, waterEndMs) : waterEndMs;
+        if (elapsedMs >= endMs) {
           finish();
           return;
         }
+        const scene = rawScene.phase === 'done' ? { ...rawScene, phase: 'flight' as const } : rawScene;
+        setPhaseSafe(scene.phase);
 
         const centerX = width / 2;
         const floorY = metrics.baselineY + Math.max(3, metrics.fontSize * 0.04);
 
-        ctx.save();
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        ctx.globalCompositeOperation = 'source-over';
-        ctx.clearRect(0, 0, width, height);
+        // GPU-composited stage backdrop & split curtains (zero full-screen canvas fillRect)
+        const stageBg = stageBgRef.current;
+        if (stageBg) {
+          stageBg.style.opacity = scene.backdropOpacity > 0.005 ? scene.backdropOpacity.toFixed(3) : '0';
+          stageBg.style.setProperty('--hold-vignette', scene.splitT > 0.001 ? '0' : '1');
+        }
 
-        // Stage background dissolves smoothly during glow to reveal the real homepage underneath
-        if (scene.backdropOpacity > 0.005) {
-          ctx.save();
-          ctx.globalAlpha = scene.backdropOpacity;
-
-          const stageRadius = Math.max(width, height) * 0.62;
-          const stageGrad = ctx.createRadialGradient(
-            centerX,
-            metrics.baselineY - metrics.fontSize * 0.1,
-            metrics.fontSize * 0.15,
-            centerX,
-            metrics.baselineY,
-            stageRadius
-          );
-          if (scene.splitT > 0.001) {
-            stageGrad.addColorStop(0, '#1e1e24');
-            stageGrad.addColorStop(0.45, '#121216');
-            stageGrad.addColorStop(1, '#050507');
-          } else {
-            stageGrad.addColorStop(0, '#09090b');
-            stageGrad.addColorStop(1, '#000000');
-          }
-          ctx.fillStyle = stageGrad;
-          ctx.fillRect(0, 0, width, height);
-
-          if (scene.splitT > 0.05 && scene.phase !== 'glow') {
-            const floorAlpha = Math.min(1, scene.splitT) * (scene.phase === 'merge' ? 0.55 : 0.85);
-            const floorGrad = ctx.createLinearGradient(0, floorY - 2, 0, floorY + metrics.fontSize * 0.45);
-            floorGrad.addColorStop(0, `rgba(244, 244, 239, ${(0.045 * floorAlpha).toFixed(3)})`);
-            floorGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
-            ctx.fillStyle = floorGrad;
-            ctx.fillRect(0, floorY - 1, width, metrics.fontSize * 0.48);
-          }
-
-          if (scene.splitT > 0.001 && scene.phase !== 'glow') {
-            const leftEdge = centerX - scene.halfOffsetPx;
-            const rightEdge = centerX + scene.halfOffsetPx;
+        const curtainLeft = curtainLeftRef.current;
+        const curtainRight = curtainRightRef.current;
+        const showCurtains =
+          scene.backdropOpacity > 0.005 && scene.splitT > 0.001 && scene.phase !== 'glow';
+        if (curtainLeft && curtainRight) {
+          if (showCurtains) {
             const panelAlpha = scene.phase === 'merge' ? 1 - scene.mergeRingT * 0.45 : 1;
-
-            ctx.save();
-            ctx.globalAlpha = scene.backdropOpacity * panelAlpha;
-            ctx.fillStyle = '#060608';
-            if (leftEdge > 0) ctx.fillRect(0, 0, leftEdge, height);
-            if (rightEdge < width) ctx.fillRect(rightEdge, 0, width - rightEdge, height);
-
-            const edgeAlpha = (scene.phase === 'dance' ? 0.16 : 0.28) * (1 - scene.mergeRingT * 0.8);
-            if (edgeAlpha > 0.01) {
-              ctx.fillStyle = `rgba(244, 244, 239, ${edgeAlpha.toFixed(3)})`;
-              ctx.fillRect(leftEdge - 1, 0, 1, height);
-              ctx.fillRect(rightEdge, 0, 1, height);
-            }
-            ctx.restore();
+            const cOp = (scene.backdropOpacity * panelAlpha).toFixed(3);
+            curtainLeft.style.opacity = cOp;
+            curtainRight.style.opacity = cOp;
+            curtainLeft.style.transform = `translate3d(${(-scene.halfOffsetPx).toFixed(2)}px, 0, 0)`;
+            curtainRight.style.transform = `translate3d(${scene.halfOffsetPx.toFixed(2)}px, 0, 0)`;
+          } else {
+            curtainLeft.style.opacity = '0';
+            curtainRight.style.opacity = '0';
           }
-
-          if (scene.seamGlow > 0.01) {
-            const seamGrad = ctx.createLinearGradient(0, height * 0.12, 0, height * 0.88);
-            seamGrad.addColorStop(0, 'rgba(200, 255, 0, 0)');
-            seamGrad.addColorStop(0.5, `rgba(200, 255, 0, ${(scene.seamGlow * 0.72).toFixed(3)})`);
-            seamGrad.addColorStop(1, 'rgba(200, 255, 0, 0)');
-            ctx.fillStyle = seamGrad;
-            ctx.fillRect(centerX - 0.75, height * 0.12, 1.5, height * 0.76);
-          }
-
-          if (scene.flankOpacity > 0.01) {
-            ctx.save();
-            ctx.globalAlpha = scene.backdropOpacity * scene.flankOpacity;
-            ctx.font = metrics.font;
-            ctx.textAlign = 'left';
-            ctx.textBaseline = 'alphabetic';
-            ctx.fillStyle = '#f4f4ef';
-            ctx.fillText('DAR', metrics.darX - scene.halfOffsetPx, metrics.baselineY);
-            ctx.fillText('HAN', metrics.hanX + scene.halfOffsetPx, metrics.baselineY);
-            ctx.restore();
-          }
-
-          ctx.restore();
         }
 
-        if (scene.phase === 'split' || scene.phase === 'dance') {
-          drawGroundShadow(
-            ctx,
-            centerX + scene.leftS.dx,
-            floorY,
-            metrics.sWidth,
-            metrics.fontSize,
-            scene.leftS.shadowScale,
-            scene.leftS.shadowOpacity
-          );
-          drawGroundShadow(
-            ctx,
-            centerX + scene.rightS.dx,
-            floorY,
-            metrics.sWidth,
-            metrics.fontSize,
-            scene.rightS.shadowScale,
-            scene.rightS.shadowOpacity
-          );
-        } else if (scene.phase === 'merge' || scene.phase === 'glow') {
-          drawGroundShadow(
-            ctx,
-            centerX + scene.mergedS.dx,
-            floorY,
-            metrics.sWidth,
-            metrics.fontSize,
-            scene.mergedS.shadowScale,
-            scene.mergedS.shadowOpacity
-          );
-        }
-
-        if (scene.mergeRingT > 0.005 && scene.mergeRingT < 0.995) {
-          const ringR = metrics.fontSize * (0.42 + scene.mergeRingT * 1.45);
-          const ringAlpha = (1 - scene.mergeRingT) * 0.58;
+        // Only repaint canvas during active glyph phases; clear once on entering flight
+        if (scene.phase === 'flight') {
+          if (!canvasClearedForFlight) {
+            ctx.save();
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            ctx.clearRect(0, 0, width, height);
+            ctx.restore();
+            canvasClearedForFlight = true;
+          }
+        } else {
+          canvasClearedForFlight = false;
           ctx.save();
-          ctx.strokeStyle = `rgba(200, 255, 0, ${ringAlpha.toFixed(3)})`;
-          ctx.lineWidth = Math.max(1, 3 * (1 - scene.mergeRingT));
-          ctx.beginPath();
-          ctx.arc(centerX, metrics.sVisualCenterY, ringR, 0, Math.PI * 2);
-          ctx.stroke();
-          ctx.restore();
-        }
+          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          ctx.globalCompositeOperation = 'source-over';
+          ctx.clearRect(0, 0, width, height);
 
-        if (scene.phase === 'hold') {
-          drawDancingS(ctx, centerX, metrics, scene.mergedS, '#f4f4ef');
-        } else if (scene.phase === 'split' || scene.phase === 'dance') {
-          const rightTintAlpha = scene.phase === 'split' ? scene.splitT : 1;
-          drawDancingS(ctx, centerX, metrics, scene.leftS, '#f4f4ef');
-          drawDancingS(ctx, centerX, metrics, scene.rightS, '#f4f4ef', '#c8ff00', rightTintAlpha);
-        } else if (scene.phase === 'merge') {
-          if (scene.leftS.opacity > 0.01) {
+          if (scene.backdropOpacity > 0.005) {
+            ctx.save();
+            ctx.globalAlpha = scene.backdropOpacity;
+
+            if (scene.splitT > 0.05 && scene.phase !== 'glow') {
+              const floorAlpha = Math.min(1, scene.splitT) * (scene.phase === 'merge' ? 0.55 : 0.85);
+              const floorGrad = ctx.createLinearGradient(
+                0,
+                floorY - 2,
+                0,
+                floorY + metrics.fontSize * 0.45
+              );
+              floorGrad.addColorStop(0, `rgba(244, 244, 239, ${(0.045 * floorAlpha).toFixed(3)})`);
+              floorGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+              ctx.fillStyle = floorGrad;
+              ctx.fillRect(0, floorY - 1, width, metrics.fontSize * 0.48);
+            }
+
+            if (scene.seamGlow > 0.01) {
+              const seamGrad = ctx.createLinearGradient(0, height * 0.12, 0, height * 0.88);
+              seamGrad.addColorStop(0, 'rgba(200, 255, 0, 0)');
+              seamGrad.addColorStop(0.5, `rgba(200, 255, 0, ${(scene.seamGlow * 0.72).toFixed(3)})`);
+              seamGrad.addColorStop(1, 'rgba(200, 255, 0, 0)');
+              ctx.fillStyle = seamGrad;
+              ctx.fillRect(centerX - 0.75, height * 0.12, 1.5, height * 0.76);
+            }
+
+            if (scene.flankOpacity > 0.01) {
+              ctx.save();
+              ctx.globalAlpha = scene.backdropOpacity * scene.flankOpacity;
+              ctx.font = metrics.font;
+              ctx.textAlign = 'left';
+              ctx.textBaseline = 'alphabetic';
+              ctx.fillStyle = '#f4f4ef';
+              ctx.fillText('DAR', metrics.darX - scene.halfOffsetPx, metrics.baselineY);
+              ctx.fillText('HAN', metrics.hanX + scene.halfOffsetPx, metrics.baselineY);
+              ctx.restore();
+            }
+
+            ctx.restore();
+          }
+
+          if (scene.phase === 'split' || scene.phase === 'dance') {
+            drawGroundShadow(
+              ctx,
+              centerX + scene.leftS.dx,
+              floorY,
+              metrics.sWidth,
+              metrics.fontSize,
+              scene.leftS.shadowScale,
+              scene.leftS.shadowOpacity
+            );
+            drawGroundShadow(
+              ctx,
+              centerX + scene.rightS.dx,
+              floorY,
+              metrics.sWidth,
+              metrics.fontSize,
+              scene.rightS.shadowScale,
+              scene.rightS.shadowOpacity
+            );
+          } else if (scene.phase === 'merge' || scene.phase === 'glow') {
+            drawGroundShadow(
+              ctx,
+              centerX + scene.mergedS.dx,
+              floorY,
+              metrics.sWidth,
+              metrics.fontSize,
+              scene.mergedS.shadowScale,
+              scene.mergedS.shadowOpacity
+            );
+          }
+
+          if (scene.mergeRingT > 0.005 && scene.mergeRingT < 0.995) {
+            const ringR = metrics.fontSize * (0.42 + scene.mergeRingT * 1.45);
+            const ringAlpha = (1 - scene.mergeRingT) * 0.58;
+            ctx.save();
+            ctx.strokeStyle = `rgba(200, 255, 0, ${ringAlpha.toFixed(3)})`;
+            ctx.lineWidth = Math.max(1, 3 * (1 - scene.mergeRingT));
+            ctx.beginPath();
+            ctx.arc(centerX, metrics.sVisualCenterY, ringR, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.restore();
+          }
+
+          if (scene.phase === 'hold') {
+            drawDancingS(ctx, centerX, metrics, scene.mergedS, '#f4f4ef');
+          } else if (scene.phase === 'split' || scene.phase === 'dance') {
+            const rightTintAlpha = scene.phase === 'split' ? scene.splitT : 1;
             drawDancingS(ctx, centerX, metrics, scene.leftS, '#f4f4ef');
-          }
-          if (scene.rightS.opacity > 0.01) {
-            drawDancingS(ctx, centerX, metrics, scene.rightS, '#c8ff00');
-          }
-          if (scene.mergedS.opacity > 0.01) {
-            const limeFlash = Math.max(0, 1 - scene.mergeRingT * 1.6);
+            drawDancingS(ctx, centerX, metrics, scene.rightS, '#f4f4ef', '#c8ff00', rightTintAlpha);
+          } else if (scene.phase === 'merge') {
+            if (scene.leftS.opacity > 0.01) {
+              drawDancingS(ctx, centerX, metrics, scene.leftS, '#f4f4ef');
+            }
+            if (scene.rightS.opacity > 0.01) {
+              drawDancingS(ctx, centerX, metrics, scene.rightS, '#c8ff00');
+            }
+            if (scene.mergedS.opacity > 0.01) {
+              const limeFlash = Math.max(0, 1 - scene.mergeRingT * 1.6);
+              drawDancingS(
+                ctx,
+                centerX,
+                metrics,
+                scene.mergedS,
+                '#f4f4ef',
+                '#c8ff00',
+                limeFlash * 0.72,
+                scene.glowIntensity
+              );
+            }
+          } else if (scene.phase === 'glow') {
             drawDancingS(
               ctx,
               centerX,
@@ -697,40 +890,22 @@ function DarshanSplitIntro({ onComplete, pageRef, gap1Ref, gap2Ref }: CinematicI
               scene.mergedS,
               '#f4f4ef',
               '#c8ff00',
-              limeFlash * 0.72,
+              scene.glowIntensity * 0.48,
               scene.glowIntensity
             );
           }
-        } else if (scene.phase === 'glow') {
-          if (!targetsLocked) {
-            updateMeasurements();
-            targetsLocked = true;
-          }
-          drawDancingS(
-            ctx,
-            centerX,
-            metrics,
-            scene.mergedS,
-            '#f4f4ef',
-            '#c8ff00',
-            scene.glowIntensity * 0.48,
-            scene.glowIntensity
-          );
+
+          ctx.restore();
         }
 
-        // Phase 6: Projectiles land into measured gaps and turn the real page into liquid water
+        // Phase 6: Pure DOM flying S glyphs + WebGL 1 realistic water (or two-ring fallback)
         if (scene.phase === 'flight') {
-          if (!targetsLocked) {
-            updateMeasurements();
-            targetsLocked = true;
-          }
-
           const startScale = metrics.fontSize / Math.max(12, heroTypo.fontSizePx);
           const p1 = evaluateProjectile(
             elapsedMs,
             PROJECTILE_CONFIGS[0],
             startPoint,
-            target1,
+            target1.anchor,
             startScale,
             heroTypo.fontSizePx
           );
@@ -738,142 +913,151 @@ function DarshanSplitIntro({ onComplete, pageRef, gap1Ref, gap2Ref }: CinematicI
             elapsedMs,
             PROJECTILE_CONFIGS[1],
             startPoint,
-            target2,
+            target2.anchor,
             startScale,
             heroTypo.fontSizePx
           );
 
-          renderProjectile(proj1Ref.current, proj1UpperRef.current, proj1LowerRef.current, p1, true);
-          renderProjectile(proj2Ref.current, proj2UpperRef.current, proj2LowerRef.current, p2, true);
-
-          const origin1: Point2D = {
-            x: target1.x,
-            y: target1.y - heroTypo.fontSizePx * 0.42,
-          };
-          const origin2: Point2D = {
-            x: target2.x,
-            y: target2.y - heroTypo.fontSizePx * 0.42,
-          };
-
-          const r1 = evaluateRipple(elapsedMs, PROJECTILE_CONFIGS[0], origin1, width, height);
-          const r2 = evaluateRipple(elapsedMs, PROJECTILE_CONFIGS[1], origin2, width, height);
-
-          const r1Active = r1.active && r1.strength > 0.01;
-          const r2Active = r2.active && r2.strength > 0.01;
-          const pageEl = pageRef?.current;
-
-          if (
-            (r1Active || r2Active) &&
-            waterAssets &&
-            pageEl &&
-            filterRef.current &&
-            feImg1Ref.current &&
-            feDisp1Ref.current &&
-            feImg2Ref.current &&
-            feDisp2Ref.current
-          ) {
-            const scrollY = window.scrollY || 0;
-            filterRef.current.setAttribute('x', '0');
-            filterRef.current.setAttribute('y', String(scrollY));
-            filterRef.current.setAttribute('width', String(width));
-            filterRef.current.setAttribute('height', String(height));
-
-            const placeWave = (
-              img: SVGFEImageElement,
-              disp: SVGFEDisplacementMapElement,
-              origin: Point2D,
-              radiusPx: number,
-              strength: number
-            ) => {
-              const size = Math.max(8, radiusPx * 2.18);
-              img.setAttribute('x', String(origin.x - size / 2));
-              img.setAttribute('y', String(scrollY + origin.y - size / 2));
-              img.setAttribute('width', String(size));
-              img.setAttribute('height', String(size));
-              disp.setAttribute('scale', (24 * strength).toFixed(2));
-            };
-
-            if (r1Active) {
-              placeWave(feImg1Ref.current, feDisp1Ref.current, origin1, r1.radiusPx, r1.strength);
-            } else {
-              feDisp1Ref.current.setAttribute('scale', '0');
-            }
-            if (r2Active) {
-              placeWave(feImg2Ref.current, feDisp2Ref.current, origin2, r2.radiusPx, r2.strength);
-            } else {
-              feDisp2Ref.current.setAttribute('scale', '0');
-            }
-
-            pageEl.style.filter = 'url(#intro-water-filter)';
-
-            // Subtle physical light sheen over the curved water slopes (no fake radar circles)
-            if (r1Active) {
-              const size1 = Math.max(8, r1.radiusPx * 2.18);
-              ctx.save();
-              ctx.globalAlpha = r1.strength * 0.36;
-              ctx.drawImage(
-                waterAssets.sheenCanvas,
-                origin1.x - size1 / 2,
-                origin1.y - size1 / 2,
-                size1,
-                size1
-              );
-              ctx.restore();
-            }
-            if (r2Active) {
-              const size2 = Math.max(8, r2.radiusPx * 2.18);
-              ctx.save();
-              ctx.globalAlpha = r2.strength * 0.36;
-              ctx.drawImage(
-                waterAssets.sheenCanvas,
-                origin2.x - size2 / 2,
-                origin2.y - size2 / 2,
-                size2,
-                size2
-              );
-              ctx.restore();
-            }
-          } else {
-            clearPageRipple();
-          }
-        } else {
           renderProjectile(
             proj1Ref.current,
             proj1UpperRef.current,
             proj1LowerRef.current,
-            evaluateProjectile(elapsedMs, PROJECTILE_CONFIGS[0], startPoint, target1, 1, 72),
-            false
+            gap1Ref?.current ?? null,
+            target1,
+            p1,
+            true
           );
           renderProjectile(
             proj2Ref.current,
             proj2UpperRef.current,
             proj2LowerRef.current,
-            evaluateProjectile(elapsedMs, PROJECTILE_CONFIGS[1], startPoint, target2, 1, 72),
-            false
+            gap2Ref?.current ?? null,
+            target2,
+            p2,
+            true
           );
-          clearPageRipple();
+
+          const waterCtrl = waterControllerRef.current;
+          const waterCanvas = waterCanvasRef.current;
+          const waterTimeline = evaluateWaterTimeline(elapsedMs - impact1Ms);
+
+          if (!useTwoRingFallback && waterCtrl && waterCtrl.isValid && waterCanvas) {
+            hideRings();
+            if (waterTimeline.active) {
+              if (lastWaterFrameTs > 0) {
+                const slow = updateSlowFrameCounter(
+                  slowFrameCount,
+                  now - lastWaterFrameTs,
+                  !waterWarmupDone
+                );
+                slowFrameCount = slow.count;
+                waterWarmupDone = true;
+                if (slow.shouldFallback) {
+                  triggerTwoRingFallback();
+                }
+              } else {
+                waterWarmupDone = false;
+              }
+              lastWaterFrameTs = now;
+
+              if (!useTwoRingFallback && waterCtrl.isValid) {
+                setBackgroundPaused(true);
+                waterCanvas.style.visibility = 'visible';
+                waterCanvas.style.opacity = waterTimeline.overlayOpacity.toFixed(3);
+                waterCtrl.render({
+                  src1: target1.ringOrigin,
+                  src2: target2.ringOrigin,
+                  t1Sec: (elapsedMs - impact1Ms) / 1000,
+                  t2Sec: (elapsedMs - impact2Ms) / 1000,
+                  ease: waterTimeline.ease,
+                  gap1Rect: paddedGapRect(target1),
+                  gap2Rect: paddedGapRect(target2),
+                  gap1Mask: p1.stage !== 'settled',
+                  gap2Mask: p2.stage !== 'settled',
+                });
+              }
+            } else {
+              waterCanvas.style.opacity = '0';
+              waterCanvas.style.visibility = 'hidden';
+              setBackgroundPaused(false);
+            }
+          }
+
+          if (useTwoRingFallback || !waterCtrl || !waterCtrl.isValid) {
+            const r1 = evaluateRipple(
+              elapsedMs,
+              PROJECTILE_CONFIGS[0],
+              target1.ringOrigin,
+              width,
+              height
+            );
+            const r2 = evaluateRipple(
+              elapsedMs,
+              PROJECTILE_CONFIGS[1],
+              target2.ringOrigin,
+              width,
+              height
+            );
+
+            const r1Active = r1.active && r1.strength > 0.008;
+            const r2Active = r2.active && r2.strength > 0.008;
+
+            // Pause backdrop-filter and background CSS animations while either ring expands
+            setBackgroundPaused(r1Active || r2Active);
+
+            renderRing(
+              ring1Ref.current,
+              target1.ringOrigin,
+              target1.ringMaxRadiusPx,
+              r1.radiusPx,
+              r1.strength,
+              r1Active
+            );
+            renderRing(
+              ring2Ref.current,
+              target2.ringOrigin,
+              target2.ringMaxRadiusPx,
+              r2.radiusPx,
+              r2.strength,
+              r2Active
+            );
+          }
+        } else {
+          setBackgroundPaused(false);
+          hideRings();
+          if (waterCanvasRef.current) {
+            waterCanvasRef.current.style.opacity = '0';
+            waterCanvasRef.current.style.visibility = 'hidden';
+          }
+          if (proj1Ref.current) proj1Ref.current.style.opacity = '0';
+          if (proj2Ref.current) proj2Ref.current.style.opacity = '0';
         }
 
-        ctx.restore();
         rafRef.current = window.requestAnimationFrame(tick);
       };
 
       rafRef.current = window.requestAnimationFrame(tick);
 
       return () => {
-        window.removeEventListener('resize', handleResize);
+        window.removeEventListener('resize', handleViewportChange);
+        window.removeEventListener('orientationchange', handleViewportChange);
+        if (vv) {
+          vv.removeEventListener('resize', handleViewportChange);
+          vv.removeEventListener('scroll', handleViewportChange);
+        }
       };
     };
 
     let started = false;
-    let removeResize: (() => void) | undefined;
+    let removeListeners: (() => void) | undefined;
     const kickOff = () => {
       if (started || cancelled) return;
       started = true;
-      removeResize = startAnimation();
+      removeListeners = startAnimation();
     };
 
-    const fontTimeout = window.setTimeout(kickOff, 160);
+    // Stage backdrop is rendered immediately by GPU-composited .intro-stage-bg while awaiting fonts
+
     if (document.fonts && typeof document.fonts.ready?.then === 'function') {
       document.fonts.ready.then(kickOff).catch(kickOff);
     } else {
@@ -882,9 +1066,11 @@ function DarshanSplitIntro({ onComplete, pageRef, gap1Ref, gap2Ref }: CinematicI
 
     return () => {
       cancelled = true;
-      clearPageRipple();
-      window.clearTimeout(fontTimeout);
-      if (removeResize) removeResize();
+      revealRealHeroGaps();
+      hideRings();
+      destroyWater();
+      setBackgroundPaused(false);
+      if (removeListeners) removeListeners();
       if (rafRef.current !== null) {
         window.cancelAnimationFrame(rafRef.current);
         rafRef.current = null;
@@ -894,7 +1080,7 @@ function DarshanSplitIntro({ onComplete, pageRef, gap1Ref, gap2Ref }: CinematicI
         failsafeRef.current = null;
       }
     };
-  }, [clearPageRipple, finish, gap1Ref, gap2Ref, pageRef]);
+  }, [destroyWater, finish, gap1Ref, gap2Ref, hideRings, pageRef, revealRealHeroGaps, setBackgroundPaused]);
 
   return (
     <div
@@ -905,42 +1091,37 @@ function DarshanSplitIntro({ onComplete, pageRef, gap1Ref, gap2Ref }: CinematicI
       aria-modal="true"
       aria-label="Intro animation for Darshan Bansal"
     >
-      <svg className="intro-water-defs" aria-hidden="true">
-        <defs>
-          <filter
-            ref={filterRef}
-            id="intro-water-filter"
-            filterUnits="userSpaceOnUse"
-            primitiveUnits="userSpaceOnUse"
-            colorInterpolationFilters="sRGB"
-          >
-            <feFlood floodColor="rgb(128,128,128)" result="neutral" />
-            <feImage ref={feImg1Ref} preserveAspectRatio="none" result="wave1Raw" />
-            <feComposite in="wave1Raw" in2="neutral" operator="over" result="wave1Map" />
-            <feDisplacementMap
-              ref={feDisp1Ref}
-              in="SourceGraphic"
-              in2="wave1Map"
-              scale="0"
-              xChannelSelector="R"
-              yChannelSelector="G"
-              result="afterWave1"
-            />
-            <feImage ref={feImg2Ref} preserveAspectRatio="none" result="wave2Raw" />
-            <feComposite in="wave2Raw" in2="neutral" operator="over" result="wave2Map" />
-            <feDisplacementMap
-              ref={feDisp2Ref}
-              in="afterWave1"
-              in2="wave2Map"
-              scale="0"
-              xChannelSelector="R"
-              yChannelSelector="G"
-            />
-          </filter>
-        </defs>
-      </svg>
-
+      <div ref={stageBgRef} className="intro-stage-bg" aria-hidden="true" />
+      <div
+        ref={curtainLeftRef}
+        className="intro-curtain intro-curtain-left"
+        aria-hidden="true"
+      />
+      <div
+        ref={curtainRightRef}
+        className="intro-curtain intro-curtain-right"
+        aria-hidden="true"
+      />
       <canvas ref={canvasRef} className="intro-canvas" aria-hidden="true" />
+      <canvas
+        ref={waterCanvasRef}
+        className="intro-water-canvas"
+        data-testid="intro-water-canvas"
+        aria-hidden="true"
+      />
+
+      <div
+        ref={ring1Ref}
+        className="intro-ring"
+        data-testid="intro-ring-1"
+        aria-hidden="true"
+      />
+      <div
+        ref={ring2Ref}
+        className="intro-ring"
+        data-testid="intro-ring-2"
+        aria-hidden="true"
+      />
 
       <div
         ref={proj1Ref}
@@ -948,10 +1129,10 @@ function DarshanSplitIntro({ onComplete, pageRef, gap1Ref, gap2Ref }: CinematicI
         data-testid="intro-projectile-1"
         aria-hidden="true"
       >
-        <span ref={proj1UpperRef} className="intro-projectile-glyph">
+        <span ref={proj1UpperRef} className="intro-projectile-glyph intro-projectile-upper">
           S
         </span>
-        <span ref={proj1LowerRef} className="intro-projectile-glyph">
+        <span ref={proj1LowerRef} className="intro-projectile-glyph intro-projectile-lower">
           s
         </span>
       </div>
@@ -962,13 +1143,22 @@ function DarshanSplitIntro({ onComplete, pageRef, gap1Ref, gap2Ref }: CinematicI
         data-testid="intro-projectile-2"
         aria-hidden="true"
       >
-        <span ref={proj2UpperRef} className="intro-projectile-glyph">
+        <span ref={proj2UpperRef} className="intro-projectile-glyph intro-projectile-upper">
           S
         </span>
-        <span ref={proj2LowerRef} className="intro-projectile-glyph">
+        <span ref={proj2LowerRef} className="intro-projectile-glyph intro-projectile-lower">
           s
         </span>
       </div>
+
+      <button
+        type="button"
+        className="intro-skip"
+        onClick={finish}
+        data-testid="intro-skip-button"
+      >
+        Skip
+      </button>
     </div>
   );
 }

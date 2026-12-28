@@ -67,7 +67,7 @@ export default function App() {
       html.style.overflow = prevHtmlOverflow;
       body.style.overflow = prevBodyOverflow;
       setIntroActive(false);
-    }, INTRO_TIMELINE.failsafeMs);
+    }, INTRO_TIMELINE.failsafeMs + 3500);
 
     return () => {
       window.clearTimeout(safetyRelease);
