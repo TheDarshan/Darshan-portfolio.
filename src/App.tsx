@@ -1,19 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CinematicIntro } from './components/CinematicIntro';
 import { SectionHeadingReveal } from './components/ScrollMotion';
+import { SkillsSection } from './components/SkillsSection';
 import { StackedProjects } from './components/StackedProjects';
 import { INTRO_TIMELINE, shouldPlayIntro } from './utils/introConfig';
-
-const SKILLS = [
-  { num: '01', name: 'HTML' },
-  { num: '02', name: 'CSS' },
-  { num: '03', name: 'Git' },
-  { num: '04', name: 'Java' },
-  { num: '05', name: 'Python' },
-  { num: '06', name: 'React' },
-  { num: '07', name: 'TypeScript' },
-  { num: '08', name: 'Firebase' },
-];
 
 function readInitialIntroState(): boolean {
   if (typeof window === 'undefined') return false;
@@ -221,25 +211,7 @@ export default function App() {
           <StackedProjects />
 
           {/* SKILLS */}
-          <section id="skills" className="section section-border" aria-labelledby="skills-heading">
-            <div className="container">
-              <div className="section-head">
-                <SectionHeadingReveal id="skills-heading" className="section-heading">
-                  Skills
-                </SectionHeadingReveal>
-                <p className="section-count mono-num">08 tools &amp; languages</p>
-              </div>
-
-              <ul className="skills-grid">
-                {SKILLS.map((skill) => (
-                  <li className="skill-item" key={skill.num}>
-                    <span className="mono-num">{skill.num}</span>
-                    <span className="skill-name">{skill.name}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          </section>
+          <SkillsSection />
 
           {/* CONTACT */}
           <section

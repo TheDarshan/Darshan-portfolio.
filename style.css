@@ -553,7 +553,7 @@ ul {
 
 .projects-scroll-track {
   position: relative;
-  height: calc(var(--total-cards, 4) * 95vh);
+  height: calc(var(--total-cards, 4) * var(--card-scroll-step, 95vh));
 }
 
 .stack-anchor {
@@ -897,53 +897,83 @@ ul {
 }
 
 /* ==========================================================================
-   Skills — Unboxed typographic grid (no percentage bars, no pills)
+   Skills — Shared scroll-driven stacked cards + vertical list fallback
    ========================================================================== */
-.skills-grid {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  border-top: 1px solid var(--border);
-  border-left: 1px solid var(--border);
+.skills-section {
+  scroll-margin-top: 64px;
 }
 
-.skill-item {
+.skills-section.is-stacked {
+  padding-block: 0;
+  scroll-margin-top: 0;
+}
+
+.skills-vertical-list {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: clamp(1.25rem, 3vw, 2rem);
+}
+
+.skill-deck-card {
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
-  gap: clamp(1.25rem, 2.4vw, 1.75rem);
-  min-height: 108px;
-  padding: clamp(1.25rem, 2.6vw, 2rem);
-  border-right: 1px solid var(--border);
-  border-bottom: 1px solid var(--border);
-  background-color: var(--bg);
-  touch-action: manipulation;
-  -webkit-tap-highlight-color: transparent;
-  transition: background-color 0.18s var(--ease), color 0.18s var(--ease), transform 0.16s var(--ease);
+  justify-content: center;
+  background-color: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+  padding: clamp(2rem, 5vw, 4.25rem) clamp(1.5rem, 4.5vw, 3.75rem);
 }
 
-@media (hover: hover) and (pointer: fine) {
-  .skill-item:hover {
-    background-color: var(--surface);
-  }
-
-  .skill-item:hover .skill-name,
-  .skill-item:hover .mono-num {
-    color: var(--accent);
-  }
+.skills-vertical-list .skill-deck-card {
+  position: relative;
 }
 
-.skill-item:active {
-  transform: scale(0.985);
+.skill-deck-body {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(1.5rem, 3.2vw, 2.75rem);
+  max-width: 100%;
 }
 
-.skill-name {
+.skill-deck-card.stack-card {
+  justify-content: flex-start;
+  padding-block: clamp(2.5rem, 5.5vh, 4rem);
+}
+
+.skill-deck-card.stack-card .skill-deck-body {
+  flex: 1;
+  min-height: 0;
+  gap: 0;
+}
+
+.skill-deck-card.stack-card .skill-deck-list {
+  margin-block: auto;
+}
+
+.skill-deck-heading {
+  font-family: var(--font-mono);
+  font-size: clamp(0.8125rem, 1.1vw, 0.9375rem);
+  font-weight: 500;
+  color: var(--text-muted);
+  letter-spacing: 0.04em;
+}
+
+.skill-deck-list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: clamp(1.5rem, 3.6vw, 3.5rem);
+  row-gap: clamp(0.65rem, 1.8vw, 1.35rem);
+}
+
+.skill-deck-name {
   font-family: var(--font-display);
-  font-size: clamp(1.2rem, 2.1vw, 1.75rem);
+  font-size: clamp(1.9rem, 4.6vw, 4.15rem);
   font-weight: 700;
-  line-height: 1.15;
-  letter-spacing: -0.02em;
+  line-height: 1.08;
+  letter-spacing: -0.03em;
   color: var(--text);
-  transition: color 0.18s var(--ease);
 }
 
 /* ==========================================================================
@@ -1109,14 +1139,6 @@ ul {
 
   .mobile-menu {
     display: none;
-  }
-
-  .skills-grid {
-    grid-template-columns: repeat(4, 1fr);
-  }
-
-  .skill-item {
-    min-height: 136px;
   }
 }
 
