@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CinematicIntro } from './components/CinematicIntro';
+import { SectionHeadingReveal } from './components/ScrollMotion';
 import { StackedProjects } from './components/StackedProjects';
 import { INTRO_TIMELINE, shouldPlayIntro } from './utils/introConfig';
 
@@ -142,9 +143,7 @@ export default function App() {
           {/* HERO */}
           <section className="hero" aria-labelledby="hero-heading">
             <div className="container hero-inner">
-              <p className="eyebrow animate-in delay-1">Portfolio</p>
-
-              <h1 id="hero-heading" className="hero-title animate-in delay-2">
+              <h1 id="hero-heading" className="hero-title animate-in delay-1">
                 {introActive ? (
                   <>
                     Dar
@@ -174,11 +173,11 @@ export default function App() {
                 I build things for <span className="hero-title-accent">problems I can see.</span>
               </h1>
 
-              <p className="hero-sub animate-in delay-3">
+              <p className="hero-sub animate-in delay-2">
                 Student at Scaler School of Technology, Bangalore.
               </p>
 
-              <div className="hero-actions animate-in delay-4">
+              <div className="hero-actions animate-in delay-3">
                 <a className="btn btn-primary btn-lg" href="#projects">
                   See projects
                 </a>
@@ -186,25 +185,6 @@ export default function App() {
                   Email me
                 </a>
               </div>
-
-              <nav className="hero-index animate-in delay-5" aria-label="Jump to project">
-                <a href="#project-gym" className="hero-index-item">
-                  <span className="mono-num">01</span>
-                  <span>Gym Management System</span>
-                </a>
-                <a href="#project-75hard" className="hero-index-item">
-                  <span className="mono-num">02</span>
-                  <span>75 Hard Tracker</span>
-                </a>
-                <a href="#project-jeerot" className="hero-index-item">
-                  <span className="mono-num">03</span>
-                  <span>JEEROT</span>
-                </a>
-                <a href="#project-devbydarshan" className="hero-index-item">
-                  <span className="mono-num">04</span>
-                  <span>devbydarshan</span>
-                </a>
-              </nav>
             </div>
           </section>
 
@@ -212,15 +192,15 @@ export default function App() {
           <section id="about" className="section section-border" aria-labelledby="about-heading">
             <div className="container editorial-grid">
               <div className="editorial-label">
-                <h2 id="about-heading" className="section-heading">
+                <SectionHeadingReveal id="about-heading" className="section-heading">
                   About
-                </h2>
+                </SectionHeadingReveal>
               </div>
 
               <div className="editorial-body">
                 <p className="about-lead">
-                  I previously ran devbydarshan, building websites and learning SEO and web
-                  development. Now I&apos;m building projects that lead toward something of my own.
+                  Previously ran devbydarshan for web development and SEO. Now building projects
+                  toward something of my own.
                 </p>
 
                 <dl className="facts-list">
@@ -230,7 +210,7 @@ export default function App() {
                   </div>
                   <div className="fact-item">
                     <dt>Previously</dt>
-                    <dd>Ran devbydarshan (web development freelancing &amp; SEO)</dd>
+                    <dd>devbydarshan — web freelancing &amp; SEO</dd>
                   </div>
                 </dl>
               </div>
@@ -244,9 +224,9 @@ export default function App() {
           <section id="skills" className="section section-border" aria-labelledby="skills-heading">
             <div className="container">
               <div className="section-head">
-                <h2 id="skills-heading" className="section-heading">
+                <SectionHeadingReveal id="skills-heading" className="section-heading">
                   Skills
-                </h2>
+                </SectionHeadingReveal>
                 <p className="section-count mono-num">08 tools &amp; languages</p>
               </div>
 
@@ -268,9 +248,9 @@ export default function App() {
             aria-labelledby="contact-heading"
           >
             <div className="container">
-              <h2 id="contact-heading" className="eyebrow">
+              <SectionHeadingReveal id="contact-heading" className="eyebrow contact-eyebrow">
                 Contact
-              </h2>
+              </SectionHeadingReveal>
 
               <a className="contact-email" href="mailto:bansaldarshan07@gmail.com">
                 bansaldarshan07@gmail.com

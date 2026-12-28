@@ -19,6 +19,7 @@ import {
   getEnterRange,
 } from '../utils/stackMath';
 import { ProjectArtwork } from './ProjectArtwork';
+import { ParallaxFrame, SectionHeadingReveal } from './ScrollMotion';
 
 const STACK_MEDIA_QUERY = '(min-width: 960px) and (min-height: 700px)';
 
@@ -52,14 +53,21 @@ interface ProjectCardBodyProps {
   project: ProjectItem;
   index: number;
   total: number;
+  parallax?: boolean;
 }
 
-function ProjectCardBody({ project, index, total }: ProjectCardBodyProps) {
+function ProjectCardBody({ project, index, total, parallax = false }: ProjectCardBodyProps) {
   return (
     <>
-      <figure className="project-visual">
-        <ProjectArtwork kind={project.artworkKind} accent={project.accent} />
-      </figure>
+      {parallax ? (
+        <ParallaxFrame className="project-visual">
+          <ProjectArtwork kind={project.artworkKind} accent={project.accent} />
+        </ParallaxFrame>
+      ) : (
+        <figure className="project-visual">
+          <ProjectArtwork kind={project.artworkKind} accent={project.accent} />
+        </figure>
+      )}
 
       <div className="project-content">
         <div className="project-meta-row">
@@ -88,13 +96,8 @@ function ProjectCardBody({ project, index, total }: ProjectCardBodyProps) {
               <h4 className="detail-label">{row.label}</h4>
               {row.isStack && row.stackItems ? (
                 <p className="stack-line">
-                  {row.stackItems.map((tech, techIdx) => (
+                  {row.stackItems.map((tech) => (
                     <span key={tech} className="stack-token">
-                      {techIdx > 0 && (
-                        <span className="stack-sep" aria-hidden="true">
-                          ·
-                        </span>
-                      )}
                       {tech}
                     </span>
                   ))}
@@ -301,9 +304,9 @@ export function StackedProjects() {
       ) : (
         <div className="container">
           <div className="section-head">
-            <h2 id="projects-heading" className="section-heading">
+            <SectionHeadingReveal id="projects-heading" className="section-heading">
               Projects
-            </h2>
+            </SectionHeadingReveal>
             <p className="section-count mono-num">04 selected works</p>
           </div>
 
@@ -320,7 +323,7 @@ export function StackedProjects() {
                   } as CSSProperties
                 }
               >
-                <ProjectCardBody project={project} index={index} total={total} />
+                <ProjectCardBody project={project} index={index} total={total} parallax />
               </article>
             ))}
           </div>

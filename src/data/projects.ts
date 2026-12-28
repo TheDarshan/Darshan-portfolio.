@@ -32,12 +32,11 @@ export const PROJECTS: ProjectItem[] = [
     details: [
       {
         label: 'Problem',
-        value: 'My gym managed members on pen and paper, so I built a system for it.',
+        value: 'My gym tracked members on paper. I built a digital system to replace it.',
       },
       {
         label: 'Build note',
-        value:
-          'The hardest part was an export bug that blocked me for days; I fixed it with AI help.',
+        value: 'A stubborn export bug took days to crack; fixed it with AI help.',
       },
       {
         label: 'Demo login',
@@ -60,7 +59,7 @@ export const PROJECTS: ProjectItem[] = [
       {
         label: 'What it does',
         value:
-          'Multi-user tracker for the 75 Hard challenge: daily checklist, auto-saved logs, 75-day progress grid, timezone and unit support, Google/email sign-in with verification, per-user data isolation, data export, light/dark mode.',
+          'Multi-user 75 Hard tracker with daily checklists, auto-saved logs, a 75-day grid, timezones, units, and data export. Includes verified Google/email sign-in, per-user isolation, and light/dark mode.',
       },
       {
         label: 'Stack',
@@ -86,7 +85,7 @@ export const PROJECTS: ProjectItem[] = [
       {
         label: 'What it does',
         value:
-          'A mobile-first waitlist site for short animated JEE concept videos: swipeable teaser cards, interactive Physics example, duplicate-safe waitlist, admin dashboard with CSV export.',
+          'Mobile-first waitlist for short animated JEE concept videos. Features swipeable teasers, an interactive Physics demo, duplicate-safe signups, and an admin CSV export.',
       },
       {
         label: 'Stack',
@@ -109,8 +108,7 @@ export const PROJECTS: ProjectItem[] = [
     details: [
       {
         label: 'Overview',
-        value:
-          'My former web development freelancing brand and personal site, built with AI assistance.',
+        value: 'Former web development freelancing brand and personal site, built with AI help.',
       },
     ],
     url: 'https://devbydarshan.vercel.app',
