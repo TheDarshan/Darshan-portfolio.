@@ -12,7 +12,7 @@ const SKILL_GROUPS: readonly SkillGroup[] = [
   {
     id: 'languages',
     heading: 'Languages',
-    items: ['Java', 'Python', 'TypeScript'],
+    items: ['Java', 'Python', 'JavaScript', 'TypeScript'],
   },
   {
     id: 'frontend',
