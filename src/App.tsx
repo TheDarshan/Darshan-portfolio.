@@ -250,6 +250,30 @@ export default function App() {
                 >
                   LinkedIn
                 </a>
+                <a
+                  className="btn btn-outline btn-lg"
+                  href="/assets/aistudio/Darshan_Bansal_Resume_2c2b6886.pdf"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Export resume
+                  <svg
+                    className="btn-icon arrow-icon"
+                    width="15"
+                    height="15"
+                    viewBox="0 0 20 20"
+                    fill="none"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M6 14L14 6M14 6H7.5M14 6V12.5"
+                      stroke="currentColor"
+                      strokeWidth="1.75"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                </a>
               </div>
             </div>
           </section>

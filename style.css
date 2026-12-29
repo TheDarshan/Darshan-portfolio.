@@ -152,6 +152,7 @@ ul {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: 0.5rem;
   min-height: 44px;
   padding: 0.65rem 1.35rem;
   font-family: var(--font-body);
@@ -171,6 +172,17 @@ ul {
     color 0.18s var(--ease),
     border-color 0.18s var(--ease),
     opacity 0.18s var(--ease);
+}
+
+.btn-icon {
+  flex-shrink: 0;
+  transition: transform 0.18s var(--ease);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .btn:hover .btn-icon {
+    transform: translate(2px, -2px);
+  }
 }
 
 .btn-lg {
