@@ -3,6 +3,7 @@ import { CinematicIntro } from './components/CinematicIntro';
 import { SectionHeadingReveal } from './components/ScrollMotion';
 import { SkillsSection } from './components/SkillsSection';
 import { StackedProjects } from './components/StackedProjects';
+import { TopographicHeroCanvas } from './components/TopographicHeroCanvas';
 import { INTRO_TIMELINE, shouldPlayIntro } from './utils/introConfig';
 
 function readInitialIntroState(): boolean {
@@ -132,6 +133,7 @@ export default function App() {
         <main id="main">
           {/* HERO */}
           <section className="hero" aria-labelledby="hero-heading">
+            <TopographicHeroCanvas />
             <div className="container hero-inner">
               <h1 id="hero-heading" className="hero-title animate-in delay-1">
                 {introActive ? (
@@ -160,7 +162,7 @@ export default function App() {
                   'Darshan Bansal.'
                 )}
                 <br />
-                I build things for <span className="hero-title-accent">problems I can see.</span>
+                I build things for <em className="hero-title-accent">problems I can see.</em>
               </h1>
 
               <p className="hero-sub animate-in delay-2">
@@ -189,8 +191,8 @@ export default function App() {
 
               <div className="editorial-body">
                 <p className="about-lead">
-                  Previously ran devbydarshan for web development and SEO. Now building projects
-                  toward something of my own.
+                  Previously ran <em>devbydarshan</em> for web development and SEO. Now building
+                  projects toward <em>something of my own.</em>
                 </p>
 
                 <dl className="facts-list">

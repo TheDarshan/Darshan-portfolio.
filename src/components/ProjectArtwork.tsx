@@ -79,14 +79,14 @@ export function ProjectArtwork({ kind, accent }: ProjectArtworkProps) {
           <line x1="108" y1="284" x2="208" y2="282" />
           <line x1="108" y1="326" x2="168" y2="328" />
         </g>
-        <line x1="48" y1="382" x2="592" y2="382" stroke="#232328" strokeWidth="1" />
+        <line x1="48" y1="368" x2="592" y2="368" stroke="#232328" strokeWidth="1" />
         <text
           x="48"
-          y="404"
+          y="394"
           fill="#a1a1aa"
           fontFamily="JetBrains Mono, monospace"
-          fontSize="12"
-          letterSpacing="1"
+          fontSize="12.5"
+          letterSpacing="0.8"
         >
           LEDGER TO DIGITAL SYSTEM
         </text>
@@ -129,24 +129,24 @@ export function ProjectArtwork({ kind, accent }: ProjectArtworkProps) {
         </desc>
         <rect width="640" height="420" fill="#0d0d0f" />
         <g transform="translate(65, 118)">{cells}</g>
-        <line x1="65" y1="322" x2="567" y2="322" stroke="#26262a" strokeWidth="1" />
+        <line x1="65" y1="336" x2="567" y2="336" stroke="#26262a" strokeWidth="1" />
         <text
           x="65"
-          y="350"
+          y="366"
           fill="#a1a1aa"
           fontFamily="JetBrains Mono, monospace"
-          fontSize="13"
-          letterSpacing="1"
+          fontSize="12.5"
+          letterSpacing="0.8"
         >
           75-DAY PROGRESS GRID
         </text>
         <text
           x="567"
-          y="350"
+          y="366"
           textAnchor="end"
           fill={accent}
           fontFamily="JetBrains Mono, monospace"
-          fontSize="13"
+          fontSize="12.5"
         >
           15 × 5
         </text>
@@ -221,14 +221,14 @@ export function ProjectArtwork({ kind, accent }: ProjectArtworkProps) {
         <circle cx="320" cy="170" r="6" fill={accent} />
         <circle cx="100" cy="320" r="4" fill="#f4f4ef" />
         <circle cx="540" cy="320" r="4" fill="#f4f4ef" />
-        <line x1="60" y1="382" x2="580" y2="382" stroke="#232328" strokeWidth="1" />
+        <line x1="60" y1="368" x2="580" y2="368" stroke="#232328" strokeWidth="1" />
         <text
           x="60"
-          y="404"
+          y="394"
           fill="#a1a1aa"
           fontFamily="JetBrains Mono, monospace"
-          fontSize="12"
-          letterSpacing="1"
+          fontSize="12.5"
+          letterSpacing="0.8"
         >
           CONCEPT CARD &amp; PHYSICS ARC
         </text>
@@ -277,14 +277,14 @@ export function ProjectArtwork({ kind, accent }: ProjectArtworkProps) {
       <rect x="412" y="276" width="124" height="54" fill="none" stroke="#363640" strokeWidth="1.25" />
       <line x1="412" y1="138" x2="536" y2="246" stroke="#2c2c34" strokeWidth="1.25" />
       <rect x="412" y="138" width="124" height="108" fill="none" stroke="#363640" strokeWidth="1.25" />
-      <line x1="72" y1="382" x2="568" y2="382" stroke="#232328" strokeWidth="1" />
+      <line x1="72" y1="368" x2="568" y2="368" stroke="#232328" strokeWidth="1" />
       <text
         x="72"
-        y="404"
+        y="394"
         fill="#a1a1aa"
         fontFamily="JetBrains Mono, monospace"
-        fontSize="12"
-        letterSpacing="1"
+        fontSize="12.5"
+        letterSpacing="0.8"
       >
         PERSONAL SITE WIREFRAME
       </text>

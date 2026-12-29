@@ -54,9 +54,11 @@ function parseLengthPx(raw: string, fontSizePx: number, fallbackRatio: number): 
 
 function applyCanvasFont(ctx: CanvasRenderingContext2D, cs: CSSStyleDeclaration) {
   const style = cs.fontStyle || 'normal';
-  const weight = cs.fontWeight || '400';
-  const size = cs.fontSize || '16px';
   const family = cs.fontFamily || 'sans-serif';
+  // Instrument Serif ships only weight 400; Canvas 2D ignores font-synthesis: none
+  const isInstrumentSerif = /instrument\s+serif/i.test(family);
+  const weight = isInstrumentSerif ? '400' : cs.fontWeight || '400';
+  const size = cs.fontSize || '16px';
   ctx.font = `${style} ${weight} ${size} ${family}`;
   // Apply computed letter-spacing when supported by the browser canvas API
   const letterCtx = ctx as CanvasRenderingContext2D & { letterSpacing?: string };
@@ -328,10 +330,22 @@ export function buildHeroSnapshotCanvas(
         ctx.save();
         ctx.globalAlpha = elOpacity;
         paintElementBox(ctx, rect, cs);
+        if (tag === 'CANVAS') {
+          const srcCanvas = el as HTMLCanvasElement;
+          if (srcCanvas.width > 0 && srcCanvas.height > 0) {
+            try {
+              ctx.drawImage(srcCanvas, rect.left, rect.top, rect.width, rect.height);
+            } catch {
+              // Ignore tainted or uninitialized canvases gracefully
+            }
+          }
+        }
         ctx.restore();
       } else if (cs.overflow === 'hidden' || cs.overflowY === 'hidden') {
         return;
       }
+
+      if (tag === 'CANVAS') return;
 
       // Do not recurse into closed <details> non-summary children
       if (tag === 'DETAILS' && !(el as HTMLDetailsElement).open) {

@@ -13,9 +13,10 @@
   --accent: #c8ff00;
   --accent-ink: #09090b;
 
-  --font-display: "Bricolage Grotesque", ui-sans-serif, system-ui, -apple-system, sans-serif;
-  --font-body: "DM Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-display: "Instrument Serif", Georgia, serif;
+  --font-body: "Geist", ui-sans-serif, system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-intro: "Bricolage Grotesque", ui-sans-serif, system-ui, -apple-system, sans-serif;
 
   --container-max: 1280px;
   --gutter: clamp(1.25rem, 4vw, 3rem);
@@ -235,9 +236,11 @@ ul {
 
 .brand {
   font-family: var(--font-display);
-  font-weight: 700;
-  font-size: 1.125rem;
-  letter-spacing: -0.02em;
+  font-weight: 400;
+  font-synthesis: none;
+  font-size: 1.5rem;
+  line-height: 1;
+  letter-spacing: -0.01em;
   color: var(--text);
   white-space: nowrap;
   flex-shrink: 0;
@@ -378,8 +381,10 @@ ul {
   align-items: center;
   min-height: 48px;
   font-family: var(--font-display);
-  font-size: 1.25rem;
-  font-weight: 600;
+  font-weight: 400;
+  font-synthesis: none;
+  font-size: 1.75rem;
+  line-height: 1.1;
   color: var(--text);
   border-bottom: 1px solid var(--border);
   transition: color 0.18s var(--ease), padding-left 0.18s var(--ease);
@@ -411,10 +416,28 @@ ul {
    Hero
    ========================================================================== */
 .hero {
+  position: relative;
+  overflow: hidden;
   padding-block: clamp(3.5rem, 8vh, 6rem);
 }
 
+.hero-topo-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.hero-topo-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
 .hero-inner {
+  position: relative;
+  z-index: 1;
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -423,20 +446,24 @@ ul {
 
 .hero-title {
   font-family: var(--font-display);
-  font-size: clamp(2.45rem, 5.8vw, 5.2rem);
-  font-weight: 700;
-  line-height: 1.04;
-  letter-spacing: -0.035em;
-  max-width: 22ch;
+  font-size: clamp(3rem, 7.6vw, 6.6rem);
+  font-weight: 400;
+  font-synthesis: none;
+  line-height: 0.98;
+  letter-spacing: -0.02em;
+  max-width: 18ch;
   text-wrap: balance;
   color: var(--text);
 }
 
 .hero-title-accent {
   color: var(--text);
+  font-style: italic;
+  font-weight: 400;
+  font-synthesis: none;
   text-decoration: underline;
   text-decoration-color: var(--accent);
-  text-decoration-thickness: 0.09em;
+  text-decoration-thickness: 0.055em;
   text-underline-offset: 0.14em;
   text-decoration-skip-ink: auto;
 }
@@ -483,10 +510,11 @@ ul {
 
 .section-heading {
   font-family: var(--font-display);
-  font-size: clamp(1.75rem, 3.4vw, 2.75rem);
-  font-weight: 700;
-  line-height: 1.1;
-  letter-spacing: -0.025em;
+  font-size: clamp(2.4rem, 4.8vw, 3.85rem);
+  font-weight: 400;
+  font-synthesis: none;
+  line-height: 1.02;
+  letter-spacing: -0.015em;
   color: var(--text);
 }
 
@@ -506,13 +534,20 @@ ul {
 
 .about-lead {
   font-family: var(--font-display);
-  font-size: clamp(1.375rem, 2.6vw, 2.125rem);
-  font-weight: 600;
-  line-height: 1.32;
-  letter-spacing: -0.02em;
+  font-size: clamp(1.9rem, 3.6vw, 3rem);
+  font-weight: 400;
+  font-synthesis: none;
+  line-height: 1.16;
+  letter-spacing: -0.015em;
   color: var(--text);
-  max-width: 34ch;
+  max-width: 28ch;
   text-wrap: balance;
+}
+
+.about-lead em {
+  font-style: italic;
+  font-weight: 400;
+  font-synthesis: none;
 }
 
 .facts-list {
@@ -719,9 +754,10 @@ ul {
 
 .project-meta-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 1rem;
+  gap: 0.5rem 1rem;
   margin-bottom: 0.9rem;
 }
 
@@ -756,21 +792,24 @@ ul {
 
 .project-title {
   font-family: var(--font-display);
-  font-size: clamp(1.625rem, 3vw, 2.5rem);
-  font-weight: 700;
-  line-height: 1.08;
-  letter-spacing: -0.025em;
+  font-size: clamp(2.15rem, 4.1vw, 3.4rem);
+  font-weight: 400;
+  font-synthesis: none;
+  line-height: 1.02;
+  letter-spacing: -0.015em;
   color: var(--text);
 }
 
 .project-quote {
-  margin-top: 0.75rem;
+  margin-top: 0.7rem;
   font-family: var(--font-display);
-  font-size: clamp(1.05rem, 1.5vw, 1.25rem);
-  font-weight: 600;
-  line-height: 1.3;
+  font-style: italic;
+  font-size: clamp(1.3rem, 2vw, 1.65rem);
+  font-weight: 400;
+  font-synthesis: none;
+  line-height: 1.24;
   color: var(--card-accent);
-  letter-spacing: -0.01em;
+  letter-spacing: -0.005em;
 }
 
 .project-details {
@@ -853,12 +892,14 @@ ul {
 .project-link {
   display: inline-flex;
   align-items: center;
-  gap: 0.65rem;
+  gap: 0.55rem;
   min-height: 44px;
+  max-width: 100%;
   font-family: var(--font-body);
-  font-size: 0.96875rem;
-  font-weight: 600;
+  font-size: clamp(0.875rem, 1.1vw, 0.96875rem);
+  font-weight: 500;
   color: var(--text);
+  overflow-wrap: anywhere;
   border-bottom: 1.5px solid var(--card-accent);
   padding-bottom: 0.3rem;
   touch-action: manipulation;
@@ -969,10 +1010,11 @@ ul {
 
 .skill-deck-name {
   font-family: var(--font-display);
-  font-size: clamp(1.9rem, 4.6vw, 4.15rem);
-  font-weight: 700;
-  line-height: 1.08;
-  letter-spacing: -0.03em;
+  font-size: clamp(2.5rem, 6vw, 5.25rem);
+  font-weight: 400;
+  font-synthesis: none;
+  line-height: 1.02;
+  letter-spacing: -0.02em;
   color: var(--text);
 }
 
@@ -991,10 +1033,11 @@ ul {
   display: inline-block;
   margin-top: 0;
   font-family: var(--font-display);
-  font-size: clamp(1.45rem, 4.2vw, 3.6rem);
-  font-weight: 700;
-  line-height: 1.12;
-  letter-spacing: -0.03em;
+  font-size: clamp(2rem, 5.4vw, 4.75rem);
+  font-weight: 400;
+  font-synthesis: none;
+  line-height: 1.06;
+  letter-spacing: -0.02em;
   color: var(--text);
   overflow-wrap: anywhere;
   border-bottom: 2px solid var(--border-hover);

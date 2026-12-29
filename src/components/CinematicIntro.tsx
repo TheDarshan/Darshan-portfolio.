@@ -145,8 +145,8 @@ function getViewportSize(): { width: number; height: number } {
 
 function readHeroTypography(gapEl: HTMLElement | null): HeroTargetTypography {
   const fallback: HeroTargetTypography = {
-    fontFamily: '"Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif',
-    fontWeight: '700',
+    fontFamily: '"Instrument Serif", Georgia, serif',
+    fontWeight: '400',
     fontStyle: 'normal',
     fontStretch: 'normal',
     fontVariant: 'normal',
@@ -154,18 +154,20 @@ function readHeroTypography(gapEl: HTMLElement | null): HeroTargetTypography {
     fontOpticalSizing: 'auto',
     fontKerning: 'auto',
     fontFeatureSettings: 'normal',
-    fontSizePx: 72,
-    lineHeight: '1.04',
-    letterSpacing: '-0.035em',
+    fontSizePx: 88,
+    lineHeight: '0.98',
+    letterSpacing: '-0.02em',
     textTransform: 'none',
     textRendering: 'auto',
     color: 'rgb(244, 244, 239)',
   };
   if (!gapEl) return fallback;
   const cs = window.getComputedStyle(gapEl);
+  const family = cs.fontFamily || fallback.fontFamily;
+  const isInstrumentSerif = /instrument\s+serif/i.test(family);
   return {
-    fontFamily: cs.fontFamily || fallback.fontFamily,
-    fontWeight: cs.fontWeight || fallback.fontWeight,
+    fontFamily: family,
+    fontWeight: isInstrumentSerif ? '400' : cs.fontWeight || fallback.fontWeight,
     fontStyle: cs.fontStyle || fallback.fontStyle,
     fontStretch: cs.fontStretch || fallback.fontStretch,
     fontVariant: cs.fontVariant || fallback.fontVariant,
@@ -233,26 +235,33 @@ function applyTypographyToProjectile(
   target: MeasuredTarget
 ) {
   if (!container) return;
-  container.style.fontFamily = typo.fontFamily;
-  container.style.fontWeight = typo.fontWeight;
-  container.style.fontStyle = typo.fontStyle;
-  container.style.fontStretch = typo.fontStretch;
-  container.style.fontVariant = typo.fontVariant;
-  container.style.fontVariationSettings = typo.fontVariationSettings;
-  container.style.fontOpticalSizing = typo.fontOpticalSizing;
-  container.style.fontKerning = typo.fontKerning;
-  container.style.fontFeatureSettings = typo.fontFeatureSettings;
   container.style.fontSize = `${typo.fontSizePx}px`;
   container.style.lineHeight = typo.lineHeight;
   container.style.letterSpacing = typo.letterSpacing;
   container.style.textTransform = typo.textTransform;
   container.style.textRendering = typo.textRendering;
+  container.style.fontSynthesis = 'none';
   container.style.width = `${target.width}px`;
   container.style.height = `${target.height}px`;
   if (lowerEl) {
+    lowerEl.style.fontFamily = typo.fontFamily;
+    lowerEl.style.fontWeight = typo.fontWeight;
+    lowerEl.style.fontStyle = typo.fontStyle;
+    lowerEl.style.fontStretch = typo.fontStretch;
+    lowerEl.style.fontVariant = typo.fontVariant;
+    lowerEl.style.fontVariationSettings = typo.fontVariationSettings;
+    lowerEl.style.fontOpticalSizing = typo.fontOpticalSizing;
+    lowerEl.style.fontKerning = typo.fontKerning;
+    lowerEl.style.fontFeatureSettings = typo.fontFeatureSettings;
+    lowerEl.style.fontSynthesis = 'none';
     lowerEl.style.color = typo.color;
   }
   if (upperEl) {
+    // Launching uppercase S remains in Bricolage Grotesque 700 to match the intro word
+    upperEl.style.fontFamily = '"Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif';
+    upperEl.style.fontWeight = '700';
+    upperEl.style.fontStyle = 'normal';
+    upperEl.style.fontSynthesis = 'none';
     upperEl.style.color = '#c8ff00';
   }
 }
@@ -1059,7 +1068,27 @@ function DarshanSplitIntro({ onComplete, pageRef, gap1Ref, gap2Ref }: CinematicI
     // Stage backdrop is rendered immediately by GPU-composited .intro-stage-bg while awaiting fonts
 
     if (document.fonts && typeof document.fonts.ready?.then === 'function') {
-      document.fonts.ready.then(kickOff).catch(kickOff);
+      const preloadTasks =
+        typeof document.fonts.load === 'function'
+          ? [
+              document.fonts.load('700 72px "Bricolage Grotesque"'),
+              document.fonts.load('400 72px "Instrument Serif"'),
+              document.fonts.load('italic 400 72px "Instrument Serif"'),
+              document.fonts.load('400 16px "Geist"'),
+              document.fonts.load('400 13px "JetBrains Mono"'),
+            ]
+          : [];
+      const fontTimeout = window.setTimeout(kickOff, 1800);
+      Promise.allSettled(preloadTasks)
+        .then(() => document.fonts.ready)
+        .then(() => {
+          window.clearTimeout(fontTimeout);
+          kickOff();
+        })
+        .catch(() => {
+          window.clearTimeout(fontTimeout);
+          kickOff();
+        });
     } else {
       kickOff();
     }
