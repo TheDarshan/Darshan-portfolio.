@@ -361,53 +361,6 @@ function drawHalftoneField(ctx: CanvasRenderingContext2D, cache: RenderCache, p:
   ctx.restore();
 }
 
-function drawArchitecturalOrb(ctx: CanvasRenderingContext2D, p: RenderParams) {
-  const { width, height, time, cursorX, cursorY, cursorStrength } = p;
-  const isMobile = width < 720;
-  const scale = Math.min(width, height);
-  const shiftX = cursorStrength * ((cursorX - width * 0.5) / Math.max(1, width)) * 26;
-  const shiftY = cursorStrength * ((cursorY - height * 0.5) / Math.max(1, height)) * 18;
-
-  // Bold poster disc anchoring the right composition (dark matte sun/aperture motif)
-  const cx = (isMobile ? width * 0.88 : width * 0.81) + shiftX * 0.55;
-  const cy = (isMobile ? height * 0.16 : height * 0.44) + shiftY * 0.55 + Math.sin(time * 0.35) * 8;
-  const radius = scale * (isMobile ? 0.38 : 0.42);
-
-  // Soft warm-lime atmospheric rim behind the folded ribbons
-  const aura = ctx.createRadialGradient(cx, cy, radius * 0.12, cx, cy, radius * 1.45);
-  aura.addColorStop(0, 'rgba(200, 255, 0, 0.24)');
-  aura.addColorStop(0.42, 'rgba(200, 255, 0, 0.08)');
-  aura.addColorStop(1, 'rgba(200, 255, 0, 0)');
-  ctx.fillStyle = aura;
-  ctx.beginPath();
-  ctx.arc(cx, cy, radius * 1.45, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Sharp brutalist circular silhouette slice
-  const discGrad = ctx.createLinearGradient(cx - radius, cy - radius, cx + radius, cy + radius);
-  discGrad.addColorStop(0, 'rgba(244, 244, 239, 0.10)');
-  discGrad.addColorStop(0.35, 'rgba(30, 30, 36, 0.72)');
-  discGrad.addColorStop(1, 'rgba(9, 9, 11, 0.92)');
-  ctx.fillStyle = discGrad;
-  ctx.beginPath();
-  ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Single razor-sharp concentric acid-lime arc
-  ctx.strokeStyle = 'rgba(200, 255, 0, 0.68)';
-  ctx.lineWidth = isMobile ? 2 : 2.6;
-  ctx.beginPath();
-  ctx.arc(cx, cy, radius * 1.03, Math.PI * (0.68 + Math.sin(time * 0.22) * 0.04), Math.PI * 1.62);
-  ctx.stroke();
-
-  // Counter ivory hairline arc
-  ctx.strokeStyle = 'rgba(244, 244, 239, 0.32)';
-  ctx.lineWidth = 1.25;
-  ctx.beginPath();
-  ctx.arc(cx, cy, radius * 0.88, -Math.PI * 0.22, Math.PI * 0.48);
-  ctx.stroke();
-}
-
 function traceSmoothEdge(
   ctx: CanvasRenderingContext2D,
   xs: Float32Array,
@@ -549,20 +502,6 @@ function drawSculptedRibbon(
   ctx.stroke();
 }
 
-function drawDiagonalAccentLines(ctx: CanvasRenderingContext2D, p: RenderParams) {
-  const { width, height, time } = p;
-  ctx.lineWidth = 1;
-  ctx.strokeStyle = 'rgba(244, 244, 239, 0.12)';
-  const offset = Math.sin(time * 0.25) * 14;
-
-  ctx.beginPath();
-  ctx.moveTo(width * 0.56 + offset, -20);
-  ctx.lineTo(width * 0.94 + offset, height + 20);
-  ctx.moveTo(width * 0.98 - offset * 0.6, -20);
-  ctx.lineTo(width * 0.48 - offset * 0.6, height + 20);
-  ctx.stroke();
-}
-
 function drawBoldPosterBackground(
   ctx: CanvasRenderingContext2D,
   cache: RenderCache,
@@ -574,21 +513,15 @@ function drawBoldPosterBackground(
   ctx.fillStyle = cache.bgGrad;
   ctx.fillRect(0, 0, width, height);
 
-  // 2) Brutalist matte orb & concentric arcs
-  drawArchitecturalOrb(ctx, p);
-
-  // 3) Dynamic risograph halftone dot field (precomputed anchors, smooth lime bloom)
+  // 2) Dynamic risograph halftone dot field (precomputed anchors, smooth lime bloom)
   drawHalftoneField(ctx, cache, p);
 
-  // 4) Layered sculpted folded paper ribbons (dark -> ivory -> acid-lime focal strikes)
+  // 3) Layered sculpted folded paper ribbons (dark -> ivory -> acid-lime focal strikes)
   for (let i = 0; i < RIBBONS.length; i += 1) {
     drawSculptedRibbon(ctx, cache, RIBBONS[i], p);
   }
 
-  // 5) Crisp poster registration hairlines
-  drawDiagonalAccentLines(ctx, p);
-
-  // 6) Pre-rendered text-safe editorial scrim (fast source-over blit instead of destination-out)
+  // 4) Pre-rendered text-safe editorial scrim (fast source-over blit instead of destination-out)
   ctx.drawImage(cache.scrimCanvas, 0, 0, width, height);
 }
 
@@ -629,9 +562,6 @@ export function TopographicHeroCanvas() {
     let velY = 0;
     let targetStrength = 0;
     let cursorStrength = 0;
-
-    const isIntroPaused = () =>
-      Boolean(document.querySelector('.intro-overlay') || canvas.closest('.intro-ripple-paused'));
 
     const canAnimate = () =>
       !reducedMotionMq?.matches && Boolean(finePointerMq?.matches);
@@ -674,11 +604,6 @@ export function TopographicHeroCanvas() {
     const tick = (now: number) => {
       if (disposed || !inView || !canAnimate()) {
         stopLoop();
-        return;
-      }
-      if (isIntroPaused()) {
-        lastTs = now;
-        rafId = window.requestAnimationFrame(tick);
         return;
       }
       const dt = lastTs > 0 ? Math.min(0.05, Math.max(0.001, (now - lastTs) / 1000)) : 1 / 60;

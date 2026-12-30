@@ -564,6 +564,73 @@ function DarshanSplitIntro({ onComplete, pageRef, gap1Ref, gap2Ref }: CinematicI
     let waterWarmupDone = false;
     let lastWaterFrameTs = 0;
 
+    // Cached foreground layer (header + headline + buttons) composited live over moving ribbons
+    let fgSnapshotCanvas: HTMLCanvasElement | null = null;
+    let compositeCanvas: HTMLCanvasElement | null = null;
+    let compositeCtx: CanvasRenderingContext2D | null = null;
+    let bgCssColor = '#09090b';
+    let liveHeroBgCanvas: HTMLCanvasElement | null = null;
+    let liveHeroBgRect: { left: number; top: number; width: number; height: number } | null = null;
+
+    const rebuildCompositeLayers = (pageEl: HTMLElement) => {
+      const fg = buildHeroSnapshotCanvas(pageEl, width, height, { excludeHeroCanvas: true });
+      fgSnapshotCanvas = fg.canvas;
+      const [r, g, b] = fg.bgColorRgb;
+      bgCssColor = `rgb(${Math.round(r * 255)}, ${Math.round(g * 255)}, ${Math.round(b * 255)})`;
+
+      if (!compositeCanvas) {
+        compositeCanvas = document.createElement('canvas');
+      }
+      compositeCanvas.width = fg.canvas.width;
+      compositeCanvas.height = fg.canvas.height;
+      compositeCtx = compositeCanvas.getContext('2d', { alpha: false });
+
+      liveHeroBgCanvas = pageEl.querySelector('.hero-topo-canvas');
+      if (liveHeroBgCanvas) {
+        const rect = liveHeroBgCanvas.getBoundingClientRect();
+        liveHeroBgRect = { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
+      } else {
+        liveHeroBgRect = null;
+      }
+
+      lastSnapshotW = Math.round(width);
+      lastSnapshotH = Math.round(height);
+      return fg.bgColorRgb;
+    };
+
+    const drawCompositeFrame = () => {
+      if (!compositeCanvas || !compositeCtx || !fgSnapshotCanvas) return null;
+      const cw = compositeCanvas.width;
+      const ch = compositeCanvas.height;
+      const dprX = cw / Math.max(1, width);
+      const dprY = ch / Math.max(1, height);
+
+      compositeCtx.fillStyle = bgCssColor;
+      compositeCtx.fillRect(0, 0, cw, ch);
+
+      if (
+        liveHeroBgCanvas &&
+        liveHeroBgRect &&
+        liveHeroBgCanvas.width > 0 &&
+        liveHeroBgCanvas.height > 0
+      ) {
+        try {
+          compositeCtx.drawImage(
+            liveHeroBgCanvas,
+            liveHeroBgRect.left * dprX,
+            liveHeroBgRect.top * dprY,
+            liveHeroBgRect.width * dprX,
+            liveHeroBgRect.height * dprY
+          );
+        } catch {
+          // Ignore transient unready canvas
+        }
+      }
+
+      compositeCtx.drawImage(fgSnapshotCanvas, 0, 0, cw, ch);
+      return compositeCanvas;
+    };
+
     const triggerTwoRingFallback = () => {
       if (useTwoRingFallback) return;
       useTwoRingFallback = true;
@@ -581,15 +648,18 @@ function DarshanSplitIntro({ onComplete, pageRef, gap1Ref, gap2Ref }: CinematicI
         return;
       }
       try {
-        const snapshot = buildHeroSnapshotCanvas(pageEl, width, height);
-        lastSnapshotW = Math.round(width);
-        lastSnapshotH = Math.round(height);
+        const bgColorRgb = rebuildCompositeLayers(pageEl);
+        const initialFrame = drawCompositeFrame();
+        if (!initialFrame) {
+          triggerTwoRingFallback();
+          return;
+        }
         const controller = createWaterRippleController(
           waterCanvas,
-          snapshot.canvas,
+          initialFrame,
           width,
           height,
-          snapshot.bgColorRgb,
+          bgColorRgb,
           triggerTwoRingFallback
         );
         if (!controller) {
@@ -617,10 +687,9 @@ function DarshanSplitIntro({ onComplete, pageRef, gap1Ref, gap2Ref }: CinematicI
         (Math.abs(nextW - lastSnapshotW) > 1 || Math.abs(nextH - lastSnapshotH) > 1)
       ) {
         try {
-          const nextSnap = buildHeroSnapshotCanvas(pageEl, width, height);
-          lastSnapshotW = nextW;
-          lastSnapshotH = nextH;
-          ctrl.resize(width, height, nextSnap.canvas);
+          rebuildCompositeLayers(pageEl);
+          const nextFrame = drawCompositeFrame();
+          ctrl.resize(width, height, nextFrame ?? undefined);
         } catch {
           triggerTwoRingFallback();
         }
@@ -971,6 +1040,10 @@ function DarshanSplitIntro({ onComplete, pageRef, gap1Ref, gap2Ref }: CinematicI
 
               if (!useTwoRingFallback && waterCtrl.isValid) {
                 setBackgroundPaused(true);
+                const liveComposite = drawCompositeFrame();
+                if (liveComposite) {
+                  waterCtrl.updateTexture(liveComposite);
+                }
                 waterCanvas.style.visibility = 'visible';
                 waterCanvas.style.opacity = waterTimeline.overlayOpacity.toFixed(3);
                 waterCtrl.render({

@@ -433,6 +433,7 @@ export interface WaterRenderFrame {
 export interface WaterRippleController {
   readonly isValid: boolean;
   resize: (cssWidth: number, cssHeight: number, nextSnapshot?: HTMLCanvasElement) => void;
+  updateTexture: (nextSnapshot: HTMLCanvasElement) => void;
   render: (frame: WaterRenderFrame) => void;
   dispose: () => void;
 }
@@ -628,6 +629,20 @@ export function createWaterRippleController(
       setCanvasDimensions(nextWidth, nextHeight);
       if (nextSnapshot) {
         gl.bindTexture(gl.TEXTURE_2D, texture);
+        try {
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, nextSnapshot);
+        } catch {
+          lost = true;
+          onContextLost();
+        }
+      }
+    },
+    updateTexture(nextSnapshot: HTMLCanvasElement) {
+      if (disposed || lost) return;
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      try {
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, nextSnapshot);
+      } catch {
         try {
           gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, nextSnapshot);
         } catch {

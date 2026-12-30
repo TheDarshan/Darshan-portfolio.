@@ -5,6 +5,11 @@ export interface HeroSnapshotResult {
   bgColorRgb: [number, number, number];
 }
 
+export interface HeroSnapshotOptions {
+  /** Skip opaque body fill and exclude .hero-topo-canvas so live ribbons can composite behind */
+  excludeHeroCanvas?: boolean;
+}
+
 function parseColorToRgba(raw: string): [number, number, number, number] {
   const m = raw.match(/rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:[,\s/]+([\d.]+))?\s*\)/i);
   if (!m) return [9, 9, 11, 1];
@@ -280,11 +285,13 @@ function splitTextNodeIntoVisualLines(
 export function buildHeroSnapshotCanvas(
   rootEl: HTMLElement,
   viewportWidth: number,
-  viewportHeight: number
+  viewportHeight: number,
+  options?: HeroSnapshotOptions
 ): HeroSnapshotResult {
   const vw = Math.max(1, Math.round(viewportWidth));
   const vh = Math.max(1, Math.round(viewportHeight));
   const dpr = Math.min(window.devicePixelRatio || 1, WATER_CONFIG.maxPixelRatio);
+  const excludeHeroCanvas = Boolean(options?.excludeHeroCanvas);
 
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, Math.floor(vw * dpr));
@@ -302,9 +309,11 @@ export function buildHeroSnapshotCanvas(
   ctx.save();
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-  // Solid base background
-  ctx.fillStyle = bodyCs.backgroundColor || '#09090b';
-  ctx.fillRect(0, 0, vw, vh);
+  // Solid base background (omitted when building transparent foreground overlay)
+  if (!excludeHeroCanvas) {
+    ctx.fillStyle = bodyCs.backgroundColor || '#09090b';
+    ctx.fillRect(0, 0, vw, vh);
+  }
 
   const walk = (node: Node, parentOpacity: number) => {
     if (node.nodeType === Node.ELEMENT_NODE) {
@@ -332,7 +341,8 @@ export function buildHeroSnapshotCanvas(
         paintElementBox(ctx, rect, cs);
         if (tag === 'CANVAS') {
           const srcCanvas = el as HTMLCanvasElement;
-          if (srcCanvas.width > 0 && srcCanvas.height > 0) {
+          const isLiveHeroBg = srcCanvas.classList.contains('hero-topo-canvas');
+          if (!(excludeHeroCanvas && isLiveHeroBg) && srcCanvas.width > 0 && srcCanvas.height > 0) {
             try {
               ctx.drawImage(srcCanvas, rect.left, rect.top, rect.width, rect.height);
             } catch {
