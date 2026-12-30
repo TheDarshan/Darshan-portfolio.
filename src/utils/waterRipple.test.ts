@@ -79,3 +79,25 @@ test('slow-frame counter ignores warmup frames and trips fallback after sustaine
   state = updateSlowFrameCounter(state.count, WATER_CONFIG.slowFrameMs + 10, false);
   assert.equal(state.shouldFallback, true);
 });
+
+test('paper wave indents at impact origin and propagates farther along grain than across it', () => {
+  const src = { x: 400, y: 300 };
+
+  // Right after impact (t = 0.05s), the stamp depresses the paper downward beneath the S
+  const centerDent = sampleSingleWaveHeight(src, src, 0.05);
+  assert.ok(centerDent < -0.2, `expected downward stamp dent, got ${centerDent}`);
+
+  // Orthotropic grain is rotated ~7 deg; measure energy along grain vs cross-grain at r = 175px
+  const cosA = 0.9925;
+  const sinA = 0.1219;
+  const r = 175;
+  const alongGrain = { x: src.x + r * cosA, y: src.y + r * sinA };
+  const acrossGrain = { x: src.x - r * sinA, y: src.y + r * cosA };
+
+  // Wavefront reaches along-grain sooner than cross-grain (anisotropic plate speed)
+  const hAlong = sampleSingleWaveHeight(alongGrain, src, 0.24);
+  const hAcross = sampleSingleWaveHeight(acrossGrain, src, 0.24);
+  assert.notEqual(Math.abs(hAlong - hAcross), 0, 'paper response must be anisotropic');
+  assert.ok(Math.abs(hAlong) > Math.abs(hAcross), 'wave front should arrive stronger along grain');
+});
+

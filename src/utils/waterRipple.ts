@@ -11,21 +11,25 @@ export interface RectBox {
 }
 
 export const WATER_CONFIG = {
-  /** Total duration of the WebGL water effect after the first S impact (ms) */
+  /** Total duration of the WebGL paper flex effect after the first S impact (ms) */
   durationMs: 1800,
-  /** Start easing wave amplitudes smoothly down to zero (ms after first impact) */
-  easeStartMs: 1120,
-  /** Crossfade from the WebGL water canvas to the real DOM hero (ms after first impact) */
-  crossfadeStartMs: 1460,
+  /** Start easing plate deflection smoothly back to flat (ms after first impact) */
+  easeStartMs: 1080,
+  /** Crossfade from the WebGL paper canvas to the real DOM hero (ms after first impact) */
+  crossfadeStartMs: 1440,
   /** Hard cap on devicePixelRatio for WebGL canvas and snapshot */
   maxPixelRatio: 1.5,
-  /** Wavefront propagation speed (CSS px / second) */
-  waveSpeedPxPerSec: 680,
-  /** Maximum refraction offset along surface normal (CSS px) */
-  refractionPx: 7.0,
-  /** Number of consecutive slow water frames before falling back to two-ring mode */
+  /** Elastic bending-wave group front speed along paper grain (CSS px / second) */
+  waveSpeedPxPerSec: 660,
+  /** Kirchhoff-Love flexural dispersion parameter D / (rho * h) in px^2 / s */
+  flexuralAlphaPx2PerSec: 17500,
+  /** Cross-grain softness factor (> 1 means waves travel faster along horizontal grain) */
+  grainAnisotropy: 1.22,
+  /** Subtle in-plane geometric foreshortening shift along slope (CSS px) — no liquid refraction */
+  refractionPx: 6.0,
+  /** Number of consecutive slow frames before falling back to two-ring mode */
   slowFrameThresholdCount: 5,
-  /** Frame time (ms) considered slow during the water phase */
+  /** Frame time (ms) considered slow during the effect phase */
   slowFrameMs: 95,
 } as const;
 
@@ -48,6 +52,12 @@ function clamp01(v: number): number {
 function smoothstep(edge0: number, edge1: number, x: number): number {
   const t = clamp01((x - edge0) / Math.max(1e-6, edge1 - edge0));
   return t * t * (3 - 2 * t);
+}
+
+/** C2-continuous quintic smootherstep (zero 1st and 2nd derivatives at endpoints) */
+function smootherstep(edge0: number, edge1: number, x: number): number {
+  const t = clamp01((x - edge0) / Math.max(1e-6, edge1 - edge0));
+  return t * t * t * (t * (t * 6 - 15) + 10);
 }
 
 /**
@@ -120,9 +130,10 @@ export function createMirroredSources(
 }
 
 /**
- * CPU twin of the GLSL single-wave function for deterministic unit tests.
- * Leading crest is broad, shorter ripples trail behind the front, and height
- * decays cleanly with both distance and elapsed time.
+ * CPU twin of the GLSL orthotropic Kirchhoff-Love thin-plate (paper) bending wave.
+ * Models a localized downward letter-stamp dent with viscoelastic rebound plus a
+ * dispersive flexural wave where shorter bending ripples outrun the broader swell
+ * and propagate faster along the horizontal machine-direction paper grain.
  */
 export function sampleSingleWaveHeight(
   p: Vec2,
@@ -131,21 +142,44 @@ export function sampleSingleWaveHeight(
   gain = 1.0
 ): number {
   if (tSec <= 0) return 0;
-  const dist = Math.hypot(p.x - src.x, p.y - src.y);
-  const frontDist = WATER_CONFIG.waveSpeedPxPerSec * tSec;
-  const behind = frontDist - dist;
-  if (behind <= -58) return 0;
 
-  const frontEnv = smoothstep(-58, 42, behind);
+  // Orthotropic grain frame rotated slightly (~7 deg) for organic paper fiber flow
+  const dx = p.x - src.x;
+  const dy = p.y - src.y;
+  const cosA = 0.9925;
+  const sinA = 0.1219;
+  const gx = dx * cosA + dy * sinA;
+  const gy = (-dx * sinA + dy * cosA) * WATER_CONFIG.grainAnisotropy;
+  const rEff = Math.hypot(gx, gy);
+
+  const frontDist = WATER_CONFIG.waveSpeedPxPerSec * tSec;
+  const behind = frontDist - rEff;
+  if (behind <= -130) return 0;
+
+  const attack = smoothstep(0, 0.04, tSec);
+  // High internal viscoelastic fiber damping (paper settles faster than liquid)
+  const timeDecay = Math.exp(-tSec * 1.95);
+  const distDecay = 1 / Math.sqrt(1 + rEff / 170);
+
+  // 1) Localized broad letter-stamp indentation that flexes back softly
+  const stampEnv = Math.exp(-(rEff * rEff) / (2 * 78 * 78));
+  const stampBounce = -Math.cos(tSec * 14.0) * Math.exp(-tSec * 4.2);
+  const stampDent = 0.46 * stampEnv * stampBounce;
+
+  // 2) Dispersive Kirchhoff-Love flexural ripple (phase ~ r^2 / (4 * alpha * t))
+  //    C2 smootherstep removes any hard rim seam in Laplacian curvature shading.
+  const frontEnv = smootherstep(-130, 80, behind);
   const s = Math.max(0, behind);
-  // Broad leading swell transitioning into shorter trailing capillary ripples
-  const freq = 0.048 + 0.058 * (1 - Math.exp(-s / 240));
-  const osc = Math.sin(freq * s);
-  const packet = Math.exp(-s / 170);
-  const distDecay = 1 / Math.sqrt(1 + dist / 150);
-  const timeDecay = Math.exp(-tSec * 1.28);
-  const attack = smoothstep(0, 0.055, tSec);
-  return osc * frontEnv * packet * distDecay * timeDecay * attack * gain;
+  const packetWidth = 175 + 210 * tSec;
+  const packetEnv = Math.exp(-(s * s) / (2 * packetWidth * packetWidth));
+  const tEff = tSec + 0.085;
+  const phase = (rEff * rEff) / (4 * WATER_CONFIG.flexuralAlphaPx2PerSec * tEff);
+  const osc = Math.sin(phase);
+  // Softly taut hinge profile: flatter resting flats, crisp subtle paper ridges
+  const taut = osc * (0.72 + 0.28 * osc * osc);
+  const flexuralWave = 0.85 * taut * frontEnv * packetEnv * distDecay;
+
+  return (stampDent + flexuralWave) * timeDecay * attack * gain;
 }
 
 /**
@@ -200,37 +234,108 @@ uniform float u_gap1Mask;
 uniform float u_gap2Mask;
 uniform vec3 u_bgColor;
 
-float singleWave(vec2 p, vec2 src, float tSec, float gain) {
-  if (tSec <= 0.0) return 0.0;
-  float dist = length(p - src);
-  float behind = u_waveSpeed * tSec - dist;
-  if (behind <= -58.0) return 0.0;
+const float FLEXURAL_ALPHA = 17500.0;
+const float GRAIN_ANISO = 1.22;
+const float GRAIN_COS = 0.9925;
+const float GRAIN_SIN = 0.1219;
 
-  float frontEnv = smoothstep(-58.0, 42.0, behind);
+float hash21(vec2 p) {
+  p = fract(p * vec2(123.34, 456.21));
+  p += dot(p, p + 45.32);
+  return fract(p.x * p.y);
+}
+
+// Smooth anisotropic cotton-paper micro-tooth sampled only along flexing ridges
+float paperFiberNoise(vec2 px) {
+  // Slightly elongated horizontally to follow machine-direction paper fibers
+  vec2 g = vec2(px.x * 0.24, px.y * 0.72);
+  vec2 i = floor(g);
+  vec2 f = fract(g);
+  f = f * f * (3.0 - 2.0 * f);
+  float a = hash21(i);
+  float b = hash21(i + vec2(1.0, 0.0));
+  float c = hash21(i + vec2(0.0, 1.0));
+  float d = hash21(i + vec2(1.0, 1.0));
+  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y) - 0.5;
+}
+
+float smootherstepC2(float e0, float e1, float x) {
+  float t = clamp((x - e0) / (e1 - e0), 0.0, 1.0);
+  return t * t * t * (t * (t * 6.0 - 15.0) + 10.0);
+}
+
+float singlePaperWave(vec2 p, vec2 src, float tSec, float gain) {
+  if (tSec <= 0.0) return 0.0;
+
+  vec2 d = p - src;
+  vec2 g = vec2(
+    d.x * GRAIN_COS + d.y * GRAIN_SIN,
+    (-d.x * GRAIN_SIN + d.y * GRAIN_COS) * GRAIN_ANISO
+  );
+  float rEff = length(g);
+
+  float behind = u_waveSpeed * tSec - rEff;
+  if (behind <= -130.0) return 0.0;
+
+  float attack = smoothstep(0.0, 0.04, tSec);
+  float timeDecay = exp(-tSec * 1.95);
+  float distDecay = inversesqrt(1.0 + rEff / 170.0);
+
+  // Localized broad stamp indentation with soft viscoelastic rebound
+  float stampEnv = exp(-(rEff * rEff) / 12168.0);
+  float stampBounce = -cos(tSec * 14.0) * exp(-tSec * 4.2);
+  float stampDent = 0.46 * stampEnv * stampBounce;
+
+  // Dispersive Kirchhoff-Love thin-plate flexural wave with C2-smooth precursor fade
+  float frontEnv = smootherstepC2(-130.0, 80.0, behind);
   float s = max(0.0, behind);
-  float freq = 0.048 + 0.058 * (1.0 - exp(-s / 240.0));
-  float osc = sin(freq * s);
-  float packet = exp(-s / 170.0);
-  float distDecay = inversesqrt(1.0 + dist / 150.0);
-  float timeDecay = exp(-tSec * 1.28);
-  float attack = smoothstep(0.0, 0.055, tSec);
-  return osc * frontEnv * packet * distDecay * timeDecay * attack * gain;
+  float packetWidth = 175.0 + 210.0 * tSec;
+  float packetEnv = exp(-(s * s) / (2.0 * packetWidth * packetWidth));
+  float tEff = tSec + 0.085;
+  float phase = (rEff * rEff) / (4.0 * FLEXURAL_ALPHA * tEff);
+  float osc = sin(phase);
+  // Taut hinge profile: flatter resting flats with crisp subtle paper ridges
+  float taut = osc * (0.72 + 0.28 * osc * osc);
+  float flexuralWave = 0.85 * taut * frontEnv * packetEnv * distDecay;
+
+  return (stampDent + flexuralWave) * timeDecay * attack * gain;
 }
 
 float waveWithReflections(vec2 p, vec2 src, float tSec) {
   if (tSec <= 0.0) return 0.0;
-  float h = singleWave(p, src, tSec, 1.0);
-  // Weak reflections from left, right, top and bottom edges via mirrored sources
-  h += singleWave(p, vec2(-src.x, src.y), tSec, 0.16);
-  h += singleWave(p, vec2(2.0 * u_res.x - src.x, src.y), tSec, 0.14);
-  h += singleWave(p, vec2(src.x, -src.y), tSec, 0.15);
-  h += singleWave(p, vec2(src.x, 2.0 * u_res.y - src.y), tSec, 0.13);
+  float h = singlePaperWave(p, src, tSec, 1.0);
+  // Simply-supported sheet edge reflections invert phase and damp rapidly
+  h -= singlePaperWave(p, vec2(-src.x, src.y), tSec, 0.14);
+  h -= singlePaperWave(p, vec2(2.0 * u_res.x - src.x, src.y), tSec, 0.12);
+  h -= singlePaperWave(p, vec2(src.x, -src.y), tSec, 0.13);
+  h -= singlePaperWave(p, vec2(src.x, 2.0 * u_res.y - src.y), tSec, 0.11);
   return h;
 }
 
-float waterHeight(vec2 p) {
+float paperHeight(vec2 p) {
   float h = waveWithReflections(p, u_src1, u_t1) + waveWithReflections(p, u_src2, u_t2);
-  return h * u_ease * 5.0;
+  return h * u_ease * 22.0;
+}
+
+// Exact matte Oren-Nayar diffuse term for rough uncoated paper stock (no glossy glare)
+float orenNayarDiffuse(vec3 n, vec3 l, vec3 v, float roughness) {
+  float s2 = roughness * roughness;
+  float A = 1.0 - 0.5 * (s2 / (s2 + 0.33));
+  float B = 0.45 * (s2 / (s2 + 0.09));
+  float ndl = max(dot(n, l), 0.0);
+  float ndv = max(dot(n, v), 0.0);
+  float thetaI = acos(clamp(ndl, 0.0, 1.0));
+  float thetaR = acos(clamp(ndv, 0.0, 1.0));
+  float alpha = max(thetaI, thetaR);
+  float beta = min(thetaI, thetaR);
+  vec3 lp = l - n * ndl;
+  vec3 vp = v - n * ndv;
+  float normProd = length(lp) * length(vp);
+  float cosPhi = 0.0;
+  if (normProd > 0.0001) {
+    cosPhi = max(0.0, dot(lp, vp) / normProd);
+  }
+  return ndl * (A + B * cosPhi * sin(alpha) * tan(beta));
 }
 
 bool insideRect(vec2 p, vec4 r) {
@@ -258,32 +363,58 @@ void main() {
     return;
   }
 
-  float eps = 2.0;
-  float hC = waterHeight(px);
-  float hR = waterHeight(px + vec2(eps, 0.0));
-  float hD = waterHeight(px + vec2(0.0, eps));
+  float eps = 3.5;
+  float hC = paperHeight(px);
+  float hR = paperHeight(px + vec2(eps, 0.0));
+  float hL = paperHeight(px - vec2(eps, 0.0));
+  float hD = paperHeight(px + vec2(0.0, eps));
+  float hU = paperHeight(px - vec2(0.0, eps));
 
-  vec3 normal = normalize(vec3(-(hR - hC) / eps, -(hD - hC) / eps, 1.0));
+  // Central-difference surface gradient for smooth symmetric fold normals
+  float dHdx = (hR - hL) / (2.0 * eps);
+  float dHdy = (hD - hU) / (2.0 * eps);
 
-  // Refraction offset proportional to surface slope
-  vec2 refractedPx = px + normal.xy * u_refractPx;
-  vec3 color = sampleHero(refractedPx);
+  // Mean curvature (Laplacian): negative on convex ridges, positive in concave fold valleys
+  float lap = (hR + hL + hD + hU - 4.0 * hC) / (eps * eps);
 
-  // Neutral studio overhead light (zero blue tint)
-  vec3 lightDir = normalize(vec3(-0.32, -0.52, 0.79));
+  vec3 normal = normalize(vec3(-dHdx, -dHdy, 1.0));
+  float slopeMag = clamp(length(vec2(dHdx, dHdy)) * 5.0, 0.0, 1.0);
+
+  // Fine hot-press cotton-fiber normal perturbation only where the sheet actually bends
+  float tooth = paperFiberNoise(px);
+  float toothWeight = slopeMag * u_ease;
+  normal = normalize(normal + vec3(tooth * 0.045 * toothWeight, tooth * 0.070 * toothWeight, 0.0));
+
+  // Subtle geometric surface foreshortening (ink stays bonded to paper, no liquid lens refraction)
+  vec2 shiftedPx = px - normal.xy * u_refractPx;
+  vec3 color = sampleHero(shiftedPx);
+
+  // Raking studio key light so matte archival cardstock reveals soft relief & fold shadows
+  vec3 lightDir = normalize(vec3(-0.56, -0.46, 0.69));
   vec3 viewDir = vec3(0.0, 0.0, 1.0);
-  vec3 halfVec = normalize(lightDir + viewDir);
 
-  float slopeShade = (dot(normal, lightDir) - lightDir.z);
-  float spec = pow(max(dot(normal, halfVec), 0.0), 64.0);
-  float rim = pow(max(0.0, 1.0 - normal.z), 1.9);
+  float flatDiff = orenNayarDiffuse(vec3(0.0, 0.0, 1.0), lightDir, viewDir, 0.78);
+  float currDiff = orenNayarDiffuse(normal, lightDir, viewDir, 0.78);
+  float relDiff = currDiff - flatDiff;
 
-  vec3 neutralTint = vec3(0.957, 0.957, 0.937);
-  // Subtle neutral crest lighting and trough shading (no blue tint)
-  color += neutralTint * (slopeShade * 0.08 + spec * 0.12 + rim * 0.045);
-  color = clamp(color, 0.0, 1.0);
+  // Convex ridge edge catches dry warm-cotton light; concave fold valley gathers soft crease shadow
+  float convexCrest = clamp(-lap * 85.0, 0.0, 1.0);
+  float concaveValley = clamp(lap * 85.0, 0.0, 1.0);
 
-  gl_FragColor = vec4(color, 1.0);
+  // Warm uncoated archival paper tint (zero blue tint, zero wet specular glare)
+  vec3 paperTint = vec3(0.953, 0.945, 0.918);
+
+  // Multiplicative dry shading preserves dark editorial inks in valleys
+  float shadeMul = clamp(1.0 + relDiff * 0.78 - concaveValley * 0.22, 0.72, 1.15);
+  color *= shadeMul;
+
+  // Visible yet restrained matte raking-light sheen across tilted heavy cardstock + fine fiber catch
+  float ridgeSheen = max(0.0, relDiff) * 0.42 + convexCrest * 0.048 + abs(tooth) * slopeMag * 0.028;
+  color += paperTint * (ridgeSheen * u_ease);
+  // Subtle dry crease AO in concave troughs
+  color -= vec3(0.015, 0.015, 0.018) * concaveValley * u_ease;
+
+  gl_FragColor = vec4(clamp(color, 0.0, 1.0), 1.0);
 }
 `;
 
